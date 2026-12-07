@@ -43,31 +43,69 @@ builder.addFunction(
 
 const instance = builder.instantiate();
 const {alloc_u8, alloc_ref, copy_u8} = instance.exports;
+print('TIERUP: request TurboFan for copy_u8 (Wasm function index 2)');
+%WasmTierUpFunction(copy_u8);
+
+// Arrange destination, live guard arrays, then source. Keep every object live.
 const dst = alloc_u8(64);
+const guards = [];
+for (let i = 0; i < 24; ++i) guards.push(alloc_u8(64));
 const src = alloc_u8(64);
 const ref = alloc_ref(1);
+const dst_raw = Sandbox.getAddressOf(dst);
+const dst_size = Sandbox.getSizeOf(dst);
+const src_raw = Sandbox.getAddressOf(src);
+const src_size = Sandbox.getSizeOf(src);
+const element_offset = 12;  // Sandbox.getAddressOf returns the untagged object base.
+for (let i = 0; i < 64; ++i) memory.setUint8(src_raw + element_offset + i, (0x41 + 17 * i) & 0xff);
 
-print('CONTROL: request top-tier compilation for copy_u8 (Wasm function index 2)');
-%WasmTierUpFunction(copy_u8);
-print('CONTROL: uncorrupted i8 array.copy, length 64');
+print('LAYOUT dst=', dst_raw, 'dst_size=', dst_size,
+      'guard0=', Sandbox.getAddressOf(guards[0]),
+      'guard1=', Sandbox.getAddressOf(guards[1]),
+      'src=', src_raw, 'src_size=', src_size);
+print('CONTROL: uncorrupted i8 array.copy length=64');
 copy_u8(dst, 0, src, 0, 64);
 print('CONTROL_OK');
 
-// Read the canonical externref type encoding from a genuine ref array, then
-// change only the shared i8 WasmTypeInfo field. The i8 Map stride remains intact.
+// Snapshot a bounded window immediately after the destination allocation. If
+// the suspect helper copies 64 tagged slots into the one-byte-element array,
+// this detects adjacent in-cage changes. The test restores the observed bytes
+// and TypeInfo before further JS activity; this is disposable diagnostic state.
+const monitor_start = dst_raw + dst_size;
+const monitor_size = 512;
+const before = new Array(monitor_size);
+for (let i = 0; i < monitor_size; ++i) {
+  before[i] = memory.getUint8(monitor_start + i);
+}
+
+// Derive the ref element encoding from a real ref array and corrupt only the
+// shared i8 WasmTypeInfo. The Map's physical i8 stride is left intact.
 const ref_map = get32(ptr(ref) + kMapOffset);
 const ref_type_info = get32(ref_map + kMapTypeInfoOffset);
-const ref_raw_element_type =
-    get32(ref_type_info + kCanonicalElementTypeOffset);
+const ref_raw_element_type = get32(ref_type_info + kCanonicalElementTypeOffset);
 const src_map = get32(ptr(src) + kMapOffset);
 const src_type_info = get32(src_map + kMapTypeInfoOffset);
-const old_element_type =
-    get32(src_type_info + kCanonicalElementTypeOffset);
-print('ABOUT_TO_CORRUPT: TypeInfo element type', old_element_type,
-      '-> externref encoding', ref_raw_element_type,
-      '; trigger length 64 (> i8 inline threshold)');
+const old_element_type = get32(src_type_info + kCanonicalElementTypeOffset);
+print('ABOUT_TO_CORRUPT: type=', old_element_type,
+      '-> externref=', ref_raw_element_type,
+      'physical stride byte=', memory.getUint8(src_map + 4));
 set32(src_type_info + kCanonicalElementTypeOffset, ref_raw_element_type);
 
-print('TRIGGER: top-tier copy_u8');
+print('TRIGGER: TurboFan array.copy length 64 (> i8 inline threshold 20)');
 copy_u8(dst, 0, src, 0, 64);
+let changed = 0;
+let first = -1;
+for (let i = 0; i < monitor_size; ++i) {
+  const after = memory.getUint8(monitor_start + i);
+  if (after !== before[i]) {
+    if (first < 0) first = i;
+    ++changed;
+  }
+}
+set32(src_type_info + kCanonicalElementTypeOffset, old_element_type);
+for (let i = 0; i < monitor_size; ++i) {
+  memory.setUint8(monitor_start + i, before[i]);
+}
+print('OOB_OBSERVATION: changed bytes beyond dst allocation=', changed,
+      'first relative offset=', first, 'restored bytes=', monitor_size);
 print('RETURNED_NORMALLY: no crash-filtered fault observed');
