@@ -61,26 +61,22 @@ the current JIT helper still reads TypeInfo for the copy width. But novelty and
 first-reporter eligibility are uncertain; do not represent this as a fresh
 independent bug without checking the full history and disclosure status.
 
-## What is not yet proven
+## Current assessment after static trace
 
-* That Chrome 158.0.8127.36's generated code reaches the C helper at the chosen
-  copy size and does not route through a different protected path.
-* The exact helper argument/layout and copy width in the target binary.
-* Whether `CopyRange` / write barriers produce a useful controlled corruption,
-  versus a contained crash.
-* Any out-of-cage effect. In-cage OOB alone is not enough for this v8CTF target.
-* That the issue is novel and first-reported. The public JITless regression is
-  related and must be disclosed during any coordinated report.
+The decoder validates both array type immediates and reference subtyping. The
+Turboshaft JIT path checks logical source/destination bounds, uses the module's
+static type for small inline copies, and calls the C helper only for sufficiently
+large copies. The C helper still selects ref-slot versus raw-byte copy from
+sandbox-resident TypeInfo, while physical stride is encoded separately in the
+Map.
 
-## Next static steps
+A public mainline JITless DrumBrake regression (`c0909d7b9585`) demonstrates the
+general TypeInfo/physical-layout confusion class and adds `CheckArrayObjectLayout`
+for that interpreter path. It does not exercise the default JIT C helper, but it
+creates a serious novelty/first-reporter caveat. No target x64 machine-code
+validation or useful OOB primitive has been demonstrated, and no out-of-cage
+effect has been shown.
 
-1. Confirm generated target x64 code selects `wasm_array_copy` for length > 20.
-2. Trace `WasmTypeInfo`/Map sharing and confirm the candidate uses a canonical
-   type object whose corruption changes helper dispatch while Map stride stays
-   unchanged.
-3. Inspect `CopyRange` write-barrier / concurrent-marking branches for exact
-   length and slot access semantics.
-4. Only after these checks, run the original target-version machine code in an
-   isolated artifact. No equivalent-code simulation.
-5. Do not publish a corruption PoC or exploit until the novelty and target
-   applicability are established.
+**Status: public related bug class; possible JIT sibling only; not a confirmed
+new bug or v8CTF exploit.** Do not publish a PoC or claim eligibility until the
+full fix/disclosure history and target-version behavior are verified.
