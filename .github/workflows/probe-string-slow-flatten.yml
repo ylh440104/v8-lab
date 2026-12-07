@@ -51,14 +51,17 @@ jobs:
           gclient sync --no-history -D --force -j 4
           df -h / | tail -1
 
-      - name: Checkout requested V8 ref
+      - name: Sync exact requested V8 ref and dependencies
         run: |
-          cd "$HOME/ws/v8"
-          git fetch --depth=1 origin "${{ inputs.v8_ref }}" || git fetch --depth=1 origin "refs/heads/${{ inputs.v8_ref }}"
-          git checkout -f FETCH_HEAD
-          git log -1 --format='%H %s' | tee "$HOME/v8_head.txt"
           cd "$HOME/ws"
-          gclient sync -D --no-history --force -j 4
+          # Pin the solution itself during gclient sync. A plain second sync
+          # silently resets V8 to the default branch (which produced 16.1.0
+          # artifacts while this job was labelled branch-heads/15.8).
+          gclient sync --no-history -D --force -j 4 --revision "v8@${{ inputs.v8_ref }}"
+          cd "$HOME/ws/v8"
+          git rev-parse HEAD | tee "$HOME/v8_head.txt"
+          git log -1 --format='%H %s'
+          cat include/v8-version.h | grep -E '^#define V8_(MAJOR|MINOR|BUILD|PATCH)_VERSION'
 
       - name: Generate x64 d8 build
         run: |
