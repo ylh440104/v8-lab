@@ -12,7 +12,11 @@ on:
       poc:
         description: Path to an ordinary JS/Wasm diagnostic under pocs/
         required: true
-        default: pocs/wasm-gc-phi-osc-only.js
+        default: pocs/wasm-gc-phi-normal-hot-tiering.js
+      tiering_budget:
+        description: Diagnostic-only budget override; use the flag-supported value only
+        required: true
+        default: '1'
 
 permissions:
   contents: read
@@ -45,8 +49,8 @@ jobs:
           cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" pocs/lib/
           set +e
           timeout --signal=TERM --kill-after=5s 45s ./d8 \
-            --allow-natives-syntax --wasm-sync-tier-up --print-wasm-code \
-            --print-wasm-code-function-index=1 \
+            --allow-natives-syntax --wasm-tiering-budget=${{ inputs.tiering_budget }} \
+            --print-wasm-code --print-wasm-code-function-index=2 \
             "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
           rc=$?
           set -e
