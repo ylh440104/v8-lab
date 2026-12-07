@@ -1,0 +1,108 @@
+name: test
+
+# Runs a PoC against (a) d8 built by build-v8, (b) the real Chrome 158.0.8127.36
+# binary exactly as the v8CTF chrome-158 challenge launches it (--no-sandbox).
+on:
+  workflow_dispatch:
+    inputs:
+      poc:
+        description: 'PoC path in repo (e.g. pocs/smoke.js)'
+        required: true
+        default: 'pocs/smoke.js'
+      engine:
+        description: 'd8 | chrome | both'
+        required: true
+        default: 'both'
+      run_id:
+        description: 'build-v8 run id to pull d8 artifact from (d8 job only)'
+        required: false
+        default: ''
+      artifact:
+        description: 'd8 artifact name'
+        required: false
+        default: 'd8-release-x64'
+
+jobs:
+  d8:
+    if: ${{ inputs.engine == 'd8' || inputs.engine == 'both' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pull d8 artifact from build run
+        if: ${{ inputs.run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: /tmp/art
+
+      - name: Prepare
+        run: |
+          mkdir -p /tmp/d8
+          if [ -f /tmp/art/d8.tar.gz ]; then tar xzf /tmp/art/d8.tar.gz -C /tmp/d8; fi
+          ls -l /tmp/d8 || true
+
+      - name: Run PoC on d8
+        run: |
+          cd /tmp/d8
+          chmod +x d8
+          timeout 120 ./d8 --allow-natives-syntax "$GITHUB_WORKSPACE/${{ inputs.poc }}" 2>&1 | tee /tmp/d8.log
+          echo "exit=${PIPESTATUS[0]}"
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d8-log
+          path: /tmp/d8.log
+          retention-days: 7
+
+  chrome:
+    if: ${{ inputs.engine == 'chrome' || inputs.engine == 'both' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Chrome for Testing 158.0.8127.36
+        run: |
+          curl -sSL -o /tmp/chrome.zip "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/linux64/chrome-linux64.zip"
+          unzip -q /tmp/chrome.zip -d /opt/
+          chmod +x /opt/chrome-linux64/chrome
+          /opt/chrome-linux64/chrome --version
+
+      - name: Emulate challenge (flag + page + http server)
+        run: |
+          sudo mkdir -p /flag
+          echo 'v8CTF{1700000000:CI-TEST-SIGNATURE}' | sudo tee /flag/flag
+          mkdir -p /tmp/www
+          cp "$GITHUB_WORKSPACE/${{ inputs.poc }}" /tmp/www/poc.js
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><title>v8ctf</title><body>harness<script src="poc.js"></script></body>' > /tmp/www/index.html
+          cd /tmp/www
+          python3 -m http.server 8000 > /tmp/http.log 2>&1 &
+          sleep 1
+          curl -s -o /dev/null -w 'server=%{http_code}\n' http://127.0.0.1:8000/index.html
+
+      - name: Run headless chrome
+        run: |
+          timeout 180 /opt/chrome-linux64/chrome \
+            --headless=new --no-sandbox --disable-crashpad --disable-breakpad \
+            --disable-crash-reporter --enable-logging=stderr --user-data-dir=/tmp/ud \
+            http://127.0.0.1:8000/index.html > /tmp/chrome.log 2>&1 || echo "chrome exit=$?"
+          echo '=== http.log ==='; cat /tmp/http.log
+          echo '=== chrome.log (last 80) ==='; tail -80 /tmp/chrome.log
+          echo '=== crash dumps ==='; ls -l /tmp/ud/Crash* 2>/dev/null || true
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-logs
+          path: |
+            /tmp/chrome.log
+            /tmp/http.log
+          retention-days: 7
