@@ -1,0 +1,50 @@
+name: probe
+
+# Runs an arbitrary shell command inside the same environment as the v8CTF
+# chrome-158 target (Chrome 158.0.8127.36 + /flag/flag + local http server).
+on:
+  workflow_dispatch:
+    inputs:
+      cmd:
+        description: 'shell command to run (bash -c)'
+        required: true
+        default: '/opt/chrome-linux64/chrome --version'
+      poc:
+        description: 'optional poc file under pocs/ served as /poc.js'
+        required: false
+        default: 'pocs/smoke.js'
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Chrome for Testing 158.0.8127.36
+        run: |
+          curl -sSL -o /tmp/chrome.zip "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/linux64/chrome-linux64.zip"
+          unzip -q /tmp/chrome.zip -d /opt/
+          chmod +x /opt/chrome-linux64/chrome
+          /opt/chrome-linux64/chrome --version
+
+      - name: Prepare flag + page
+        run: |
+          sudo mkdir -p /flag
+          echo 'v8CTF{1700000000:CI-TEST-SIGNATURE}' | sudo tee /flag/flag
+          mkdir -p /tmp/www
+          cp "$GITHUB_WORKSPACE/${{ inputs.poc }}" /tmp/www/poc.js
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><body>harness<script src="poc.js"></script></body>' > /tmp/www/index.html
+          (cd /tmp/www && python3 -m http.server 8000 > /tmp/http.log 2>&1 &)
+          sleep 1
+          curl -s -o /dev/null -w 'server=%{http_code}\n' http://127.0.0.1:8000/index.html
+
+      - name: Run probe command
+        run: |
+          set +e
+          bash -c "${{ inputs.cmd }}" 2>&1 | tee /tmp/probe.log
+          echo "probe_exit=$?"
+
+      - name: Show log tail
+        if: always()
+        run: tail -60 /tmp/probe.log || true
