@@ -75,11 +75,48 @@ v8CTF 自 M156 起要求：**提交中使用的每一个 bug 都必须是本人�
   `SortContinueFromSnapshotAfterCallbackEagerFrameState`（因为它要按 temp_array 快照
   继续，是唯一"回调后仍需重入"的结构）。**无缺失**。
 
-### L7 · JSDispatchTable 动态参数个数
-* 修复 `32f5392c3`：内置函数序言改为 `DynamicJSParameterCount()`，
-  移除了 `SetSupportsDynamicParameterCount` 这套按 dispatch handle 打标记的旧机制。
-* 该机制较新且与 wasm wrapper 的可变形参数量绑定，错就是栈参数区越界。
-  **尚未审计**，列为后续高优先项。
+### L7 · JSDispatchTable 动态参数个数（审计完成）
+* 修复 `32f5392c3`：内置函数序言改为 `DynamicJSParameterCount()`，移除
+  `SetSupportsDynamicParameterCount`。
+* 不变量（`code-stub-assembler.cc:20850` / `:2277`）：dispatch handle 不在栈上保活，
+  参数计数必须在**任何可能触发 GC 的操作之前**读取；`DCHECK(IsAtStart())` 在编译期
+  强制这一点，`EmitBuiltinProlog` 也确实先取计数再做 stack check。
+* 更关键：`TailCallJSCode`（`csa.cc:2296` / `:2312`）在 `V8_ENABLE_SANDBOX` 下用
+  `CSA_SBXCHECK` 重新校验「期望参数计数 == 表项参数计数 == code 参数计数」，不一致
+  直接崩溃。所以在开启 V8 sandbox 的 Chrome 上，这条路径**已被硬化**，不再是可以
+  打成内存破坏的洞。
+
+### L8 · 目标是否启用 V8 sandbox（实测，结论改变了整体策略）
+用 `--js-flags=--sandbox-testing` 探测（该 flag 仅在 `#ifdef V8_ENABLE_SANDBOX`
+时存在）。目标 `158.0.8127.36` 的输出：
+
+```
+Sandbox testing mode is enabled. Only sandbox violations will be reported...
+Sandbox bounds: [0x3fff00000000,0x40ff00000000)
+```
+
+**V8 sandbox 是开启的。** 因此：
+
+* 笼内任意读写 **不足以** RCE；要读 `/flag/flag` 必须拿到**笼外原语**，或者
+  「笼内 AAR/AAW + 一次 sandbox escape」。
+* 这解释了为什么奖金是 $20k，以及规则里为什么专门点名 "V8 sandbox" 漏洞。
+* 由此，搜索目标应从「任意 V8 内存破坏」收敛到**沙箱硬化面**：
+  external pointer table / code pointer table / trusted space / JSDispatchTable /
+  WasmCodePointerTable / sandboxed pointer 解引用。
+
+## 4. 下一步优先级（按 sandbox escape 重排）
+
+1. **所有 `[sandbox]` 前缀修复的兄弟路径**（这是唯一直接相关的高价值区）：
+   `[sandbox] Bound length in String::ToStdString/ToCString`、
+   `[sandbox][wasm] Decompress tagged parameters`、
+   `[sandbox][wasm] Do not allocate last segment in WasmCodePointerTable`、
+   `[sandbox] Fix parameter count race in JSDispatchEntry initialization`、
+   `[cfi] Enforce JitAllocationType in StartOfAllocationAt`、
+   `[wasm][sandbox] Prevent clearing non-nullable WasmDispatchTables`
+2. **OSR + deopt mark**（`5ce7f7f1e`）：OSR 进入点与 `SwitchOnGeneratorState` 交互
+3. `TryReuseDispatch` / DeadValue 帧状态族
+4. 产物落地后上差分/重入 fuzzing；若要本地验证 sandbox 原语，另开
+   `v8_enable_memory_corruption_api` 的 d8 变体
 
 ### 已排除
 * `DataView` 取/存路径：`ToIndex` 之后重新取 `byte_offset`/`viewSize`，RAB/GSAB 防护完整。
