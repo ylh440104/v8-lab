@@ -58,8 +58,7 @@ jobs:
             TIER_FLAGS=()
           fi
           timeout --signal=TERM --kill-after=5s 45s ./d8 \
-            "${TIER_FLAGS[@]}" --print-wasm-code \
-            --print-wasm-code-function-index=${{ inputs.wasm_function_index }} \
+            "${TIER_FLAGS[@]}" \
             "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
           rc=$?
           set -e
