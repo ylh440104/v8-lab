@@ -15,10 +15,24 @@ V8 exploit research lab for the **v8CTF** target `chrome-158`.
 | Payout | $20,000, avg runtime < 1 min, >= 80% success |
 | Rule note | starting M156 **every bug used must be first-reported by you** |
 
-Because the challenge runs with `--no-sandbox`, the renderer is unsandboxed:
-a single V8 memory-corruption bug with arbitrary read/write is enough to
-execute native code, read `/flag/flag` and exfiltrate it. No V8-sandbox escape
-and no IPC chain are required.
+Because the challenge runs with `--no-sandbox`, the **OS/process** sandbox is gone
+(so a successful exploit can call `open()/read()/write()` directly). But the
+**V8 sandbox is still on** in this binary — verified empirically in CI:
+
+```
+Sandbox testing mode is enabled. Only sandbox violations will be reported...
+Sandbox bounds: [0x3fff00000000,0x40ff00000000)
+```
+
+Consequence: in-cage arbitrary read/write is **not** enough. A submission needs
+either
+
+* a bug that yields an out-of-cage primitive (external pointer table, code
+  pointer table, trusted space, JSDispatchTable, WasmCodePointerTable, ...), or
+* two bugs: in-cage AAR/AAW **plus** a V8 sandbox escape.
+
+That is exactly why the rules say bugs including "V8 sandbox" must be
+first-reported, and why the reward is $20,000.
 
 ## Workflows
 
