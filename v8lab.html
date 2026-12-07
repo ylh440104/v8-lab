@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>v8ctf benign smoke probe</title>
+<pre id="out">loading</pre>
+<script>
+(() => {
+  const out = document.getElementById('out');
+  const lines = [];
+  const log = (s) => { lines.push(s); out.textContent = lines.join('\n'); console.log('[v8ctf-smoke]', s); };
+  log('ua=' + navigator.userAgent);
+  log('SandboxAPI=' + (typeof Sandbox));
+  let s = '\u0800'.repeat(16);
+  for (let i = 0; i < 18; ++i) s = s + s;
+  log('length=' + s.length);
+  log('isWellFormed=' + s.isWellFormed());
+  document.title = 'v8ctfsmokedone';
+  log('done');
+})();
+</script>
