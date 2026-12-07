@@ -45,7 +45,8 @@ jobs:
           cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" pocs/lib/
           set +e
           timeout --signal=TERM --kill-after=5s 45s ./d8 \
-            --allow-natives-syntax --wasm-sync-tier-up --trace-wasm-tier-up \
+            --allow-natives-syntax --wasm-sync-tier-up --print-wasm-code \
+            --print-wasm-code-function-index=1 \
             "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
           rc=$?
           set -e
