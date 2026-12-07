@@ -4,7 +4,7 @@
 // --allow-natives-syntax. This is not a standalone JS exploit and must never be
 // sent to the public challenge Chrome.
 
-d8.file.execute('test/mjsunit/wasm/wasm-module-builder.js');
+d8.file.execute('pocs/lib/wasm-module-builder.js');
 if (typeof Sandbox !== 'object' ||
     typeof Sandbox.corruptObjectField !== 'function') {
   throw new Error('requires sandbox-testing memory-corruption API d8');
