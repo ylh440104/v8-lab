@@ -1,0 +1,123 @@
+name: probe-string-slow-flatten
+
+# Builds V8 15.8 d8 on a GitHub-hosted x64 runner with the sandbox memory-
+# corruption API enabled, then runs the diagnostic PoC against that exact d8.
+# This does not connect to the public v8CTF service and does not build locally.
+on:
+  workflow_dispatch:
+    inputs:
+      v8_ref:
+        description: 'V8 ref; default tracks the Chrome 158 branch'
+        required: true
+        default: 'branch-heads/15.8'
+      variant:
+        description: 'release or asan (ASan helps distinguish OOB from a generic crash)'
+        required: true
+        default: 'release'
+
+permissions:
+  contents: read
+
+env:
+  DEPOT_TOOLS_UPDATE: '1'
+
+jobs:
+  x64-d8:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/lib/jvm || true
+          sudo apt-get clean || true
+          df -h /
+
+      - name: Install depot_tools
+        run: |
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          "$HOME/depot_tools/ensure_bootstrap"
+          test -f "$HOME/depot_tools/python3_bin_reldir.txt"
+
+      - name: Configure gclient
+        run: |
+          mkdir -p "$HOME/ws"
+          cd "$HOME/ws"
+          printf 'solutions = [{"name": "v8", "url": "https://chromium.googlesource.com/v8/v8.git", "deps_file": "DEPS", "managed": True, "custom_deps": {}, "custom_vars": {}}]\n' > .gclient
+
+      - name: Sync source and dependencies
+        run: |
+          cd "$HOME/ws"
+          gclient sync --no-history -D --force -j 4
+          df -h / | tail -1
+
+      - name: Checkout requested V8 ref
+        run: |
+          cd "$HOME/ws/v8"
+          git fetch --depth=1 origin "${{ inputs.v8_ref }}" || git fetch --depth=1 origin "refs/heads/${{ inputs.v8_ref }}"
+          git checkout -f FETCH_HEAD
+          git log -1 --format='%H %s' | tee "$HOME/v8_head.txt"
+          cd "$HOME/ws"
+          gclient sync -D --no-history --force -j 4
+
+      - name: Generate x64 d8 build
+        run: |
+          cd "$HOME/ws/v8"
+          mkdir -p out/probe
+          printf '%s\n' \
+            'target_cpu = "x64"' \
+            'v8_target_cpu = "x64"' \
+            'is_component_build = false' \
+            'v8_monolithic = true' \
+            'v8_use_external_startup_data = false' \
+            'v8_enable_sandbox = true' \
+            'v8_enable_pointer_compression = true' \
+            'v8_enable_memory_corruption_api = true' \
+            'v8_enable_object_print = true' \
+            'v8_enable_disassembler = true' \
+            'symbol_level = 1' \
+            'is_debug = false' \
+            'dcheck_always_on = false' \
+            > out/probe/args.gn
+          if [ "${{ inputs.variant }}" = "asan" ]; then
+            printf 'is_asan = true\n' >> out/probe/args.gn
+          fi
+          cat out/probe/args.gn
+          gn gen out/probe
+
+      - name: Build d8
+        run: |
+          cd "$HOME/ws/v8"
+          time autoninja -C out/probe d8
+
+      - name: Confirm test API and run candidate
+        shell: bash
+        run: |
+          cd "$HOME/ws/v8/out/probe"
+          ./d8 --version | tee /tmp/version.txt
+          ./d8 --sandbox-testing -e 'print("Sandbox=", typeof Sandbox, " corrupt=", typeof Sandbox.corruptObjectField)' | tee /tmp/api.txt
+          set +e
+          timeout 90 ./d8 --sandbox-testing --allow-natives-syntax \
+            "$GITHUB_WORKSPACE/pocs/string-slow-flatten-negative-length.js" \
+            > /tmp/poc.log 2>&1
+          rc=$?
+          set -e
+          echo "$rc" > /tmp/poc.exit
+          echo "poc_exit=$rc"
+          cat /tmp/poc.log
+          # Do not fail before artifacts are uploaded: nonzero, zero, timeout,
+          # sandbox-filter exit, and ASan abort all need log-based triage.
+          exit 0
+
+      - name: Upload diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: string-slow-flatten-${{ inputs.variant }}
+          path: |
+            /tmp/version.txt
+            /tmp/api.txt
+            /tmp/poc.log
+            /tmp/poc.exit
+            ~/v8_head.txt
+          retention-days: 14
