@@ -60,13 +60,36 @@ v8CTF 自 M156 起要求：**提交中使用的每一个 bug 都必须是本人�
   int 位移溢出改用 `CheckedNumeric`。
 * 待办（成本最低）：`escape-analysis.cc` 里其它未做溢出检查的偏移/索引算术。
 
+### L5 · 上下文槽 load 丢 control（生成器/可恢复函数）
+* 修复 `0b690e4bf`：`JSLoadContextNoCell` lowering 用 `graph()->start()` 当 control，
+  纯 `LoadField` 因此可被调度到 resumable loop 的 `SwitchOnGeneratorState` 之前，
+  读到未初始化/过期槽位。修法是把 control 变成操作符的真实输入
+  （arity `0,1,0,1` → `0,1,1,1`），并让 lowering 取 `GetControlInput(node)`。
+* 复查 main：`ReduceJSLoadContextNoCell` / `ReduceJSStoreContextNoCell` /
+  `ReduceJSHasContextExtension` / `ReduceJSLoadContext` 全部已改用节点自身 control，
+  且 `ForContextSlot` 的用法都带 control。**未发现残留点**。
+
+### L6 · for..in 内联回调的 Checkpoint 完整性
+* 复查 main `js-call-reducer.cc`：forEach / reduce / map / filter / find / every-some /
+  sort 的内联回调点前均有 Checkpoint；sort 额外在回调之后补
+  `SortContinueFromSnapshotAfterCallbackEagerFrameState`（因为它要按 temp_array 快照
+  继续，是唯一"回调后仍需重入"的结构）。**无缺失**。
+
+### L7 · JSDispatchTable 动态参数个数
+* 修复 `32f5392c3`：内置函数序言改为 `DynamicJSParameterCount()`，
+  移除了 `SetSupportsDynamicParameterCount` 这套按 dispatch handle 打标记的旧机制。
+* 该机制较新且与 wasm wrapper 的可变形参数量绑定，错就是栈参数区越界。
+  **尚未审计**，列为后续高优先项。
+
 ### 已排除
 * `DataView` 取/存路径：`ToIndex` 之后重新取 `byte_offset`/`viewSize`，RAB/GSAB 防护完整。
 * Maglev typed-array 快速路径：`maglev-graph-builder.cc:8841` 明确对 resizable view bailout。
+* `ReduceJSToObject`（main）：有副作用分支用 `TypeGuard(node_type)` 收敛类型，
+  receiver 判定保守，未见可穿透点。
 
-## 4. 下一步优先级
+## 4. 下一步优先级（更新）
 
-1. **L4-c** escape-analysis 溢出兄弟点（静态审计，成本低）
-2. **L3** 内联调用 checkpoint 审计（影响 deopt 状态机）
-3. **L2** 各 tier 的 `JSToObject` 穿透复查
-4. arm64 d8 产物落地后，上**差分/重入 fuzzing**（JIT 与解释器结果对比 + RAB 重入）
+1. **L7** JSDispatchTable / 动态 argc 与新 prolog 的字节级审计（新机制，越界即栈破坏）
+2. **OSR + deopt mark**（`5ce7f7f1e`）：OSR 进入点与 `SwitchOnGeneratorState` 的交互
+3. `TryReuseDispatch` / DeadValue 帧状态族：继续找 reducer 里对 FrameState 中 DeadValue 的漏判
+4. arm64 d8 产物落地后，上**差分/重入 fuzzing**（JIT vs `--jitless` 对比 + RAB 重入）
