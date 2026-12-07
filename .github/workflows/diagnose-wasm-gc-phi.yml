@@ -14,9 +14,9 @@ on:
         required: true
         default: pocs/wasm-gc-phi-normal-hot-tiering.js
       tiering_budget:
-        description: Diagnostic tiering budget; use 13000000 to test the default
-        required: true
-        default: '13000000'
+        description: Optional diagnostic override; leave empty to use V8 default
+        required: false
+        default: ''
       wasm_function_index:
         description: Function index for code logging
         required: true
@@ -52,8 +52,13 @@ jobs:
           mkdir -p pocs/lib
           cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" pocs/lib/
           set +e
+          if [ -n "${{ inputs.tiering_budget }}" ]; then
+            TIER_FLAGS=("--wasm-tiering-budget=${{ inputs.tiering_budget }}")
+          else
+            TIER_FLAGS=()
+          fi
           timeout --signal=TERM --kill-after=5s 45s ./d8 \
-            --allow-natives-syntax --wasm-tiering-budget=${{ inputs.tiering_budget }} \
+            --allow-natives-syntax "${TIER_FLAGS[@]}" \
             --print-wasm-code --print-wasm-code-function-index=${{ inputs.wasm_function_index }} \
             "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
           rc=$?
