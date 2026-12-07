@@ -77,6 +77,28 @@ creates a serious novelty/first-reporter caveat. No target x64 machine-code
 validation or useful OOB primitive has been demonstrated, and no out-of-cage
 effect has been shown.
 
-**Status: public related bug class; possible JIT sibling only; not a confirmed
-new bug or v8CTF exploit.** Do not publish a PoC or claim eligibility until the
-full fix/disclosure history and target-version behavior are verified.
+### L17 · JIT Wasm GC `array.copy` helper (candidate; linked to public JITless regression)
+
+* Decoder validates array immediates and source-element subtype. Turboshaft
+  checks `index + length` overflow and both array bounds before dispatch.
+* For large arrays (i8 threshold > 20), Turboshaft calls the C helper
+  `wasm::array_copy_wrapper`; small copies inline element operations using the
+  module's static type.
+* The C helper still selects `CopyRange` (tagged slots) vs `MemCopy/MemMove`
+  from sandbox-resident `WasmTypeInfo::element_type()`, while actual physical
+  byte stride comes from `Map::WasmByte1`. `WasmArray::ElementSlot`'s matching
+  `is_ref()` check is only `DCHECK`. If type metadata is corrupted from i8 to
+  ref, large copy may use 4-byte tagged slots for 1-byte elements.
+* `CopyRange` on a young destination performs raw `MemCopy(len * kTaggedSize)`;
+  therefore the apparent mismatch is not automatically stopped by a write
+  barrier. It is still an **in-cage** memory-corruption primitive and needs a
+  separate TypeInfo-corruption primitive; no standalone JS trigger or escape
+  has been shown.
+* Public mainline commit `c0909d7b9585` adds a JITless DrumBrake regression for
+  the same TypeInfo/layout confusion class. DrumBrake validates against trusted
+  array types, but that test does not cover the default JIT C helper. Novelty
+  and duplicate status are unresolved.
+
+**Disposition:** retain only as a possible JIT sibling of the public JITless
+issue. Not a confirmed new finding or v8CTF exploit. Do not publish a corruption
+PoC until target behavior and novelty are established.
