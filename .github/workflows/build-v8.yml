@@ -16,9 +16,6 @@ on:
         required: true
         default: 'release'
 
-env:
-  DEPOT_TOOLS_UPDATE: '0'
-
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -38,6 +35,8 @@ jobs:
         run: |
           git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
           echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          "$HOME/depot_tools/ensure_bootstrap" || python3 "$HOME/depot_tools/gclient.py" --version
+          ls "$HOME/depot_tools"/python3_bin_reldir.txt
 
       - name: Configure gclient
         run: |
