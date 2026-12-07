@@ -66,10 +66,10 @@ exploit/              final exploit that reads /flag/flag
 ## Status
 
 * `string-flatten-probe.js` is only a **normal-string smoke check** in Chrome; it cannot corrupt string fields.
-* `probe-string-slow-flatten.yml` builds an isolated x64 d8 with
-  `v8_enable_memory_corruption_api=true` and runs the diagnostic regression PoC
-  under `--sandbox-testing`; this is the dynamic check for the candidate.
-* Older `build-v8.yml` runs: x64 artifacts built, but the arm64 matrix failed;
-  the old artifacts were not built with the memory-corruption API.
+* `probe-string-slow-flatten.yml` runs only on a GitHub-hosted x64 runner and builds d8 with `v8_enable_memory_corruption_api=true`.
+* The first dynamic run built V8 successfully but did **not** persist the d8 binary, so that exact artifact cannot be reused.
+* The workflow now persists `d8-sandbox-${variant}` **before** the PoC runs.
+* `run-string-slow-flatten.yml` is a separate no-build workflow: it downloads a previously persisted d8 artifact and runs the PoC. It contains no compile step.
+* No local compilation is performed.
 
 
