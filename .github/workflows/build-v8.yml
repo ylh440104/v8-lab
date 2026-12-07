@@ -1,0 +1,114 @@
+name: build-v8
+
+# Builds V8 d8 from a given ref on GitHub-hosted x64 runners.
+# Lab target: V8 15.8.x == Chrome 158.0.8127.36 (v8CTF chrome-158)
+#   x64  -> exact-arch artifact (target fidelity)
+#   arm64-> native-speed artifact, runs directly on the Android device for fast iteration
+on:
+  workflow_dispatch:
+    inputs:
+      v8_ref:
+        description: 'V8 ref: branch-heads/15.8 or a commit sha'
+        required: true
+        default: 'branch-heads/15.8'
+      variant:
+        description: 'release | asan | debug'
+        required: true
+        default: 'release'
+
+env:
+  DEPOT_TOOLS_UPDATE: '0'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [x64, arm64]
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/lib/jvm || true
+          sudo apt-get clean || true
+          df -h / | tail -1
+
+      - name: Install depot_tools
+        run: |
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+
+      - name: Configure gclient
+        run: |
+          mkdir -p "$HOME/ws"
+          cd "$HOME/ws"
+          printf 'solutions = [{"name": "v8", "url": "https://chromium.googlesource.com/v8/v8.git", "deps_file": "DEPS", "managed": True, "custom_deps": {}, "custom_vars": {}}]\n' > .gclient
+          cat .gclient
+
+      - name: Sync v8 + deps
+        run: |
+          cd "$HOME/ws"
+          gclient sync --no-history -D --force -j 4
+          du -sh "$HOME/ws" 2>/dev/null || true
+          df -h / | tail -1
+
+      - name: Checkout requested ref
+        run: |
+          cd "$HOME/ws/v8"
+          git fetch --depth=1 origin "${{ inputs.v8_ref }}" || git fetch --depth=1 origin "refs/heads/${{ inputs.v8_ref }}"
+          git checkout -f FETCH_HEAD
+          git log -1 --format='%H %s' | tee "$HOME/v8_head.txt"
+          cd "$HOME/ws"
+          gclient sync -D --no-history --force -j 4
+
+      - name: gn gen
+        run: |
+          cd "$HOME/ws/v8"
+          mkdir -p out/b
+          printf '%s\n' \
+            'target_cpu = "${{ matrix.cpu }}"' \
+            'v8_target_cpu = "${{ matrix.cpu }}"' \
+            'is_component_build = false' \
+            'v8_monolithic = true' \
+            'v8_enable_sandbox = true' \
+            'v8_enable_pointer_compression = true' \
+            'v8_enable_object_print = true' \
+            'v8_enable_disassembler = true' \
+            'symbol_level = 1' \
+            > out/b/args.gn
+          case "${{ inputs.variant }}" in
+            asan)  printf 'is_debug = false\nis_asan = true\ndcheck_always_on = false\n' >> out/b/args.gn ;;
+            debug) printf 'is_debug = true\ndcheck_always_on = true\n' >> out/b/args.gn ;;
+            *)     printf 'is_debug = false\ndcheck_always_on = false\n' >> out/b/args.gn ;;
+          esac
+          cat out/b/args.gn
+          gn gen out/b
+
+      - name: Build d8
+        run: |
+          cd "$HOME/ws/v8"
+          time autoninja -C out/b d8
+
+      - name: Smoke test d8
+        run: |
+          cd "$HOME/ws/v8/out/b"
+          ls -l d8
+          file d8 || true
+          ./d8 -e 'print("v8ok", version())'
+
+      - name: Package
+        run: |
+          cd "$HOME/ws/v8/out/b"
+          tar czf "$HOME/d8.tar.gz" d8 $(ls *.dat *.bin 2>/dev/null) 2>/dev/null || tar czf "$HOME/d8.tar.gz" d8
+          ls -lh "$HOME/d8.tar.gz"
+          sha256sum "$HOME/d8.tar.gz"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: d8-${{ inputs.variant }}-${{ matrix.cpu }}
+          path: |
+            ~/d8.tar.gz
+            ~/v8_head.txt
+          retention-days: 14
