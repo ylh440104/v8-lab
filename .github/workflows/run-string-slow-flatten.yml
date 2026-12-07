@@ -51,13 +51,9 @@ jobs:
           # The JIT diagnostic depends on the pinned V8 Wasm test builder.
           mkdir -p pocs/lib
           cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" pocs/lib/
-          # Keep the wasm JIT diagnostic reproducible: force tier-up synchronously
-          # and print only Wasm function index 2, so the log shows whether the
-          # candidate copy function reached TurboFan/Turboshaft before corruption.
-          timeout 90 ./d8 --sandbox-testing --allow-natives-syntax \
-
-            --wasm-sync-tier-up --print-wasm-code \
-            --print-wasm-code-function-index=2 \
+          # Force synchronous tier-up and print only Wasm function index 2 for
+          # the JIT diagnostic; for non-Wasm probes this remains harmless.
+          timeout 90 ./d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up --print-wasm-code --print-wasm-code-function-index=2 \
             "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
           rc=$?
           set -e
