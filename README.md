@@ -9,7 +9,7 @@ V8 exploit research lab for the **v8CTF** target `chrome-158`.
 | Challenge | `chrome-158`, `nc chrome-158.v8ctf.ctfcompetition.com 1337` (kctf_pow + nsjail) |
 | Chrome build | `158.0.8127.36` (chrome-for-testing linux64) |
 | V8 branch | `branch-heads/15.8` (15.8.x) |
-| Launch | `chrome --headless=new --no-sandbox ... <user supplied URL>` |
+| Key result | Chrome 158 **has V8 sandbox enabled** (confirmed using the test-only `--sandbox-testing` flag in CI) |
 | Input filter | URL must match `^https?://[A-Za-z0-9.:/?%\-_+&=]*$` |
 | Flag | `/flag/flag`, format `v8CTF{$unix_timestamp:$signature}` |
 | Payout | $20,000, avg runtime < 1 min, >= 80% success |
@@ -65,7 +65,11 @@ exploit/              final exploit that reads /flag/flag
 
 ## Status
 
-* [x] CI build pipeline
-* [x] Chrome 158.0.8127.36 harness reproduction
-* [ ] bug hunt (see `triage/`)
-* [ ] working exploit for `chrome-158`
+* `string-flatten-probe.js` is only a **normal-string smoke check** in Chrome; it cannot corrupt string fields.
+* `probe-string-slow-flatten.yml` builds an isolated x64 d8 with
+  `v8_enable_memory_corruption_api=true` and runs the diagnostic regression PoC
+  under `--sandbox-testing`; this is the dynamic check for the candidate.
+* Older `build-v8.yml` runs: x64 artifacts built, but the arm64 matrix failed;
+  the old artifacts were not built with the memory-corruption API.
+
+
