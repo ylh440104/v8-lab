@@ -56,7 +56,7 @@ const dst_raw = Sandbox.getAddressOf(dst);
 const dst_size = Sandbox.getSizeOf(dst);
 const src_raw = Sandbox.getAddressOf(src);
 const src_size = Sandbox.getSizeOf(src);
-const element_offset = 12;  // Sandbox.getAddressOf returns the untagged object base.
+const element_offset = 12;  // Raw object base to first i8 element on this x64 build.
 for (let i = 0; i < 64; ++i) memory.setUint8(src_raw + element_offset + i, (0x41 + 17 * i) & 0xff);
 
 print('LAYOUT dst=', dst_raw, 'dst_size=', dst_size,
@@ -72,12 +72,15 @@ print('CONTROL_OK');
 // this detects adjacent in-cage changes. The test restores the observed bytes
 // and TypeInfo before further JS activity; this is disposable diagnostic state.
 const monitor_start = dst_raw + dst_size;
-const monitor_size = 512;
-const before = new Array(monitor_size);
-for (let i = 0; i < monitor_size; ++i) {
+const expected_overflow = 192;  // 64 * 4-byte tagged slots minus 64 i8 bytes.
+const before = new Uint8Array(expected_overflow);
+const expected = new Uint8Array(expected_overflow);
+for (let i = 0; i < expected_overflow; ++i) {
   before[i] = memory.getUint8(monitor_start + i);
+  // If the helper copies 256 bytes from src element 0, overflow byte i should
+  // equal the byte at the same offset from the source element start.
+  expected[i] = memory.getUint8(src_raw + element_offset + 64 + i);
 }
-
 // Derive the ref element encoding from a real ref array and corrupt only the
 // shared i8 WasmTypeInfo. The Map's physical i8 stride is left intact.
 const ref_map = get32(ptr(ref) + kMapOffset);
@@ -94,18 +97,21 @@ set32(src_type_info + kCanonicalElementTypeOffset, ref_raw_element_type);
 print('TRIGGER: TurboFan array.copy length 64 (> i8 inline threshold 20)');
 copy_u8(dst, 0, src, 0, 64);
 let changed = 0;
+let matches_source_tail = 0;
 let first = -1;
-for (let i = 0; i < monitor_size; ++i) {
+for (let i = 0; i < expected_overflow; ++i) {
   const after = memory.getUint8(monitor_start + i);
   if (after !== before[i]) {
     if (first < 0) first = i;
     ++changed;
   }
+  if (after === expected[i]) ++matches_source_tail;
 }
 set32(src_type_info + kCanonicalElementTypeOffset, old_element_type);
-for (let i = 0; i < monitor_size; ++i) {
+for (let i = 0; i < expected_overflow; ++i) {
   memory.setUint8(monitor_start + i, before[i]);
 }
-print('OOB_OBSERVATION: changed bytes beyond dst allocation=', changed,
-      'first relative offset=', first, 'restored bytes=', monitor_size);
+print('OOB_OBSERVATION: changed=', changed, 'first=', first,
+      'matching_source_tail=', matches_source_tail, '/', expected_overflow,
+      'restored=true');
 print('RETURNED_NORMALLY: no crash-filtered fault observed');
