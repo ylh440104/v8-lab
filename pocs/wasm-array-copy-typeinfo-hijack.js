@@ -62,11 +62,6 @@ const B = x.alloc_u8(LEN_B);
 const W = x.alloc_u8(LEN_W);
 const refProbe = x.alloc_ref(1);
 
-// Drain young generation first: after the TypeInfo flip below, GC must not run
-// again (a ref-typed descriptor would walk the raw byte payloads as pointers),
-// so leave the semi-space empty and allocate almost nothing after the flip.
-%CollectGarbage(null);
-
 let oSrc = off(src), oA = off(A), oB = off(B), oW = off(W), oR = off(refProbe);
 function dump(o, k) { let s = ''; for (let i = 0; i < k; i += 4) s += r32(o + i) + ' '; return s.trim(); }
 print('LAYOUT src=' + oSrc + ' A=' + oA + ' B=' + oB + ' W=' + oW + ' ref=' + oR);
