@@ -72,7 +72,7 @@ x.set_u8(A, 0, 0x5a);
 let header = -1;
 for (let h = 0; h <= 32; h++) if (r8(oA + h) === 0x5a) { header = h; break; }
 let lenField = -1;
-for (let k = 0; k <= 16; k += 4) if (r32(oA + k) === LEN_A * 2) { lenField = k; break; }
+for (let k = 0; k <= 16; k += 4) if (r32(oA + k) === LEN_A) { lenField = k; break; }
 print('GEOMETRY header=' + header + ' lenField=' + lenField +
       ' deltaAB=' + (oB - oA) + ' deltaBW=' + (oW - oB));
 if (header < 0 || lenField < 0) throw new Error('geometry not resolved');
@@ -90,7 +90,7 @@ x.copy_u8(A, 0, src, 0, n);
 let span = 0;
 while (span < 400 && r8(oA + header + span) === 0x11) span++;
 print('CONTROL untouched=' + (r32(oB) === mapB &&
-      r32(oB + lenField) === LEN_B * 2) + ' measuredSpan=' + span + ' n=' + n);
+      r32(oB + lenField) === LEN_B) + ' measuredSpan=' + span + ' n=' + n);
 
 %WasmTierUpFunction(x.copy_u8);
 print('CONTROL top-tier requested for copy_u8');
@@ -102,7 +102,7 @@ const ti = r32(mapA + 0x14);
 const oldElem = r32(ti + 0x8);
 
 const kHuge = 0x01000000;            // 16 Mi elements
-const hugeSmi = kHuge * 2;           // Smi encoding
+const hugeLen = kHuge;               // length field is a raw int32
 for (let i = 0; i < target + 16; i++) x.set_u8(src, i, 0);
 function put32(at, v) {
   for (let i = 0; i < 4; i++) x.set_u8(src, at + i, (v >>> (8 * i)) & 0xff);
@@ -111,7 +111,7 @@ put32(target, mapB);                 // keep B's Map pointer
 for (let k = 0; k <= 12; k += 4) {   // keep every other header field
   if (k !== lenField) put32(target + k, r32(oB + k));
 }
-put32(target + lenField, hugeSmi);   // enlarge only the length
+put32(target + lenField, hugeLen);   // enlarge only the length
 print('CORRUPT elem ' + oldElem + ' -> ' + refElem + ' stride still 1');
 w32(ti + 0x8, refElem);
 
@@ -119,8 +119,8 @@ print('TRIGGER reference-slot array.copy length=' + n);
 x.copy_u8(A, 0, src, 0, n);
 
 print('AFTER B=[' + dump(oB, 16) + '] mapOk=' + (r32(oB) === mapB) +
-      ' lenOk=' + (r32(oB + lenField) === hugeSmi));
-if (r32(oB) !== mapB || r32(oB + lenField) !== hugeSmi) {
+      ' lenOk=' + (r32(oB + lenField) === hugeLen));
+if (r32(oB) !== mapB || r32(oB + lenField) !== hugeLen) {
   throw new Error('header hijack did not land as predicted');
 }
 
