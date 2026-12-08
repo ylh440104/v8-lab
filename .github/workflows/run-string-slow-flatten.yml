@@ -53,7 +53,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" pocs/lib/
           # Force synchronous tier-up and print only Wasm function index 2 for
           # the JIT diagnostic; for non-Wasm probes this remains harmless.
-          timeout 90 ./d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up --print-wasm-code --print-wasm-code-function-index=2 \
+          LD_LIBRARY_PATH="/tmp/d8${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 90 ./d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up --print-wasm-code --print-wasm-code-function-index=2 \
             "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
           rc=$?
           set -e
