@@ -97,10 +97,27 @@ jobs:
           cd "$HOME/ws/v8"
           time autoninja -C out/probe d8
 
-      - name: Package d8 for reuse
+      - name: Package d8 and required sanitizer runtime for reuse
         run: |
           cd "$HOME/ws/v8/out/probe"
-          tar czf "$HOME/d8-sandbox-probe.tar.gz" d8 $(ls *.dat *.bin 2>/dev/null) 2>/dev/null || tar czf "$HOME/d8-sandbox-probe.tar.gz" d8
+          rm -rf "$HOME/d8-package"
+          mkdir -p "$HOME/d8-package"
+          cp d8 "$HOME/d8-package/"
+          for f in *.dat *.bin; do
+            if [ -f "$f" ]; then cp "$f" "$HOME/d8-package/"; fi
+          done
+          if [ "${{ inputs.variant }}" = "asan" ]; then
+            so="$(find . -type f -name libsanitizer_shared_hooks.so -print -quit)"
+            if [ -z "$so" ]; then
+              so="$(find "$HOME/ws/v8" -type f -name libsanitizer_shared_hooks.so -print -quit)"
+            fi
+            if [ -z "$so" ]; then echo 'ERROR: libsanitizer_shared_hooks.so not found after ASan build'; exit 1; fi
+            cp "$so" "$HOME/d8-package/libsanitizer_shared_hooks.so"
+            cp "$so" "$HOME/libsanitizer_shared_hooks.so"
+            ls -lh "$HOME/d8-package/libsanitizer_shared_hooks.so"
+            sha256sum "$HOME/d8-package/libsanitizer_shared_hooks.so"
+          fi
+          tar czf "$HOME/d8-sandbox-probe.tar.gz" -C "$HOME/d8-package" .
           ls -lh "$HOME/d8-sandbox-probe.tar.gz"
           sha256sum "$HOME/d8-sandbox-probe.tar.gz"
 
@@ -114,6 +131,14 @@ jobs:
           retention-days: 14
 
       - uses: actions/checkout@v4
+
+      - name: Persist ASan shared hook library separately
+        if: inputs.variant == 'asan'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libsanitizer-shared-hooks-asan
+          path: ~/libsanitizer_shared_hooks.so
+          retention-days: 14
 
       - name: Confirm test API and run candidate
         shell: bash
