@@ -68,19 +68,14 @@ jobs:
               -ex 'set pagination off' \
               -ex 'set print demangle on' \
               -ex 'handle SIGILL stop print nopass' \
-              -ex 'break v8::internal::wasm::array_copy_wrapper' \
+              -ex 'break *((char*)&_ZN2v88internal4wasm18array_copy_wrapperEmjmjj+1695)' \
               -ex run \
-              -ex 'printf "\n=== array_copy_wrapper entry ===\n"' \
-              -ex 'set $loadpc=$pc+1682' \
-              -ex 'printf "runtime load-check PC = %p\n", $loadpc' \
-              -ex 'break *$loadpc' \
-              -ex continue \
-              -ex 'printf "\n=== before __asan_report_load4 call; rdi is address ===\n"' \
+              -ex 'printf "\n=== direct breakpoint at array_copy_wrapper+1695 ===\n"' \
               -ex 'info registers rdi rsi rdx rcx rax rip' \
-              -ex 'x/4i $pc' \
+              -ex 'x/6i $pc-8' \
               -ex 'bt 12' \
               -ex continue \
-              -ex 'printf "\n=== fatal trap ===\n"' \
+              -ex 'printf "\n=== following fatal trap ===\n"' \
               -ex 'info registers rdi rsi rdx rcx rax rip' \
               -ex 'x/8i $pc-12' \
               -ex 'bt 20' \
