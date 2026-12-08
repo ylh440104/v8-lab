@@ -75,6 +75,11 @@ const sentinel = {mark: 'one'};
 const sentinel2 = {mark: 'two'};
 const holder = [sentinel];
 const refProbe = x.alloc_ref(1);
+// Two uncached external strings (requires --use-external-strings): their
+// character payload lives outside the sandbox and is reached through an
+// external-pointer-table handle stored inside the object.
+const extA = read('pocs/lib/wasm-module-builder.js');
+const extB = read('pocs/lib/wasm-module-builder.js');
 
 // Drain the young generation *before* the flip: afterwards the heap must not be
 // collected while the i8 map claims reference elements, and a fresh semi-space
@@ -211,6 +216,33 @@ print('STAGE4 followedMap=' + objMap + ' oracleMap=' + r32(oSentinel) +
 const planted = wwrite32(slot0, off(sentinel2) + 1);
 print('STAGE4 fakeobj wrote=' + planted + ' holder[0]===sentinel2 -> ' +
       (holder[0] === sentinel2));
+
+// Stage 6 probe: does the external-pointer handle stored inside an uncached
+// external string go through a checked table lookup? If the handle is bounds- or
+// tag-checked we should see V8 abort/refuse; if not, the character load will
+// reach an address of our choosing outside the sandbox.
+const oEA = off(extA), oEB = off(extB);
+const wa = [], wb = [];
+for (let k = 0; k < 6; k++) { wa.push(wread32(oEA + 4 * k)); wb.push(wread32(oEB + 4 * k)); }
+print('EXT len=' + extA.length + ' size=' + Sandbox.getSizeOf(extA) +
+      ' wordsA=' + wa.join(',') + ' wordsB=' + wb.join(','));
+let hIdx = -1;
+for (let k = 0; k < 6; k++) {
+  if (wa[k] !== wb[k] && wa[k] < 0x1000000 && wb[k] < 0x1000000) { hIdx = k; break; }
+}
+print('EXT handleIndex=' + hIdx + ' handle=' + (hIdx >= 0 ? wa[hIdx] : -1));
+if (hIdx >= 0) {
+  const orig = wa[hIdx];
+  let r = '';
+  const at = oEA + 4 * hIdx;
+  wwrite32(at, 0x0fffff00);
+  try { r = String.prototype.charCodeAt.call(extA, 0); } catch (e) { r = 'throw:' + e; }
+  print('EXT hugeHandle -> ' + r);
+  wwrite32(at, orig);
+  let r2 = '';
+  try { r2 = String.prototype.charCodeAt.call(extA, 0); } catch (e) { r2 = 'throw:' + e; }
+  print('EXT restored -> ' + r2);
+}
 
 // Stage 5: undo the corruption so the heap stays consistent. The reference path
 // is needed again for the wide write, so flip, copy and flip back.
