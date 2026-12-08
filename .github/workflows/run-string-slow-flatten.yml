@@ -71,7 +71,7 @@ jobs:
               -ex 'break v8::internal::wasm::array_copy_wrapper' \
               -ex run \
               -ex 'printf "\n=== array_copy_wrapper entry ===\n"' \
-              -ex 'set $loadpc=$pc+1669' \
+              -ex 'set $loadpc=$pc+1682' \
               -ex 'printf "runtime load-check PC = %p\n", $loadpc' \
               -ex 'break *$loadpc' \
               -ex continue \
