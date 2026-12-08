@@ -48,12 +48,10 @@ jobs:
           ./d8 --version | tee /tmp/version.txt
           ./d8 --sandbox-testing -e 'print("Sandbox=", typeof Sandbox, " corrupt=", typeof Sandbox.corruptObjectField)' | tee /tmp/api.txt
           set +e
-          # The JIT diagnostic depends on the pinned V8 Wasm test builder.
-          mkdir -p pocs/lib
-          cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" pocs/lib/
-          # Force synchronous tier-up and print only Wasm function index 2 for
-          # the JIT diagnostic; for non-Wasm probes this remains harmless.
-          LD_LIBRARY_PATH="/tmp/d8${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 90 ./d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up --print-wasm-code --print-wasm-code-function-index=2 \
+          # d8.file.execute() in the PoC resolves pocs/lib relative to cwd.
+          cd "$GITHUB_WORKSPACE"
+          # Force synchronous tier-up and print only Wasm function index 2.
+          LD_LIBRARY_PATH="/tmp/d8${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 90 /tmp/d8/d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up --print-wasm-code --print-wasm-code-function-index=2 \
             "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
           rc=$?
           set -e
