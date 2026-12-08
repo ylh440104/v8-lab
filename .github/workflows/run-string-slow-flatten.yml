@@ -68,7 +68,7 @@ jobs:
               -ex 'set pagination off' \
               -ex 'set print demangle on' \
               -ex 'set breakpoint pending on' \
-              -ex 'break __asan_report_load4' \
+              -ex 'break *(_ZN2v88internal4wasm18array_copy_wrapperEmjmjj+1695)' \
               -ex 'handle SIGILL stop print nopass' \
               -ex 'handle SIGSEGV stop print nopass' \
               -ex run \
