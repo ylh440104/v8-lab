@@ -244,6 +244,20 @@ if (hIdx >= 0) {
   print('EXT restored -> ' + r2);
 }
 
+// The character buffer of an uncached external string lives outside the sandbox.
+// Its length is trusted in-cage metadata, so widen it and read past the buffer:
+// if the access is not stopped, this reaches host memory outside the cage.
+const oobLen = wa[2];
+if (oobLen === extA.length && oobLen > 0) {
+  const idx = oobLen + 0x1000;
+  w32(oEA + 8, oobLen + 0x20000);
+  let r3 = '';
+  try { r3 = String.prototype.charCodeAt.call(extA, idx); } catch (e) { r3 = 'throw:' + e; }
+  print('EXT oobLength len=' + (oobLen + 0x20000) + ' idx=' + idx + ' -> ' + r3);
+  w32(oEA + 8, oobLen);
+  print('EXT lengthRestored=' + r32(oEA + 8));
+}
+
 // Stage 5: undo the corruption so the heap stays consistent. The reference path
 // is needed again for the wide write, so flip, copy and flip back.
 for (let i = 0; i < LEN_SRC; i++) x.set_u8(src, i, 0);
