@@ -107,10 +107,9 @@ for (let i = 0; i < target + 16; i++) x.set_u8(src, i, 0);
 function put32(at, v) {
   for (let i = 0; i < 4; i++) x.set_u8(src, at + i, (v >>> (8 * i)) & 0xff);
 }
-put32(target, mapB);                 // keep B's Map pointer
-for (let k = 0; k <= 12; k += 4) {   // keep every other header field
-  if (k !== lenField) put32(target + k, r32(oB + k));
-}
+put32(target, mapB);                 // keep B's Map pointer; all other copied
+                                     // slots stay Smi0 so the range write
+                                     // barrier only ever sees valid pointers
 put32(target + lenField, hugeLen);   // enlarge only the length
 print('CORRUPT elem ' + oldElem + ' -> ' + refElem + ' stride still 1');
 w32(ti + 0x8, refElem);
