@@ -15,6 +15,14 @@ on:
         description: 'PoC path to run'
         required: true
         default: 'pocs/string-slow-flatten-negative-length.js'
+      debug_signals:
+        description: 'Use gdb to capture fatal-signal state'
+        required: false
+        default: 'false'
+      wasm_function_index:
+        description: 'Wasm function index for code printing'
+        required: false
+        default: '1'
 
 permissions:
   contents: read
@@ -48,13 +56,37 @@ jobs:
           ./d8 --version | tee /tmp/version.txt
           ./d8 --sandbox-testing -e 'print("Sandbox=", typeof Sandbox, " corrupt=", typeof Sandbox.corruptObjectField)' | tee /tmp/api.txt
           set +e
-          # d8.file.execute() in the PoC resolves pocs/lib relative to cwd.
+          # d8.file.execute() resolves the Wasm helper relative to workspace root.
           cd "$GITHUB_WORKSPACE"
-          # Force synchronous tier-up and print only Wasm function index 2.
-          LD_LIBRARY_PATH="/tmp/d8${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 90 /tmp/d8/d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up --print-wasm-code --print-wasm-code-function-index=2 \
-            "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
-          rc=$?
-          set -e
+          if [ "${{ inputs.debug_signals }}" = "true" ]; then
+            if ! command -v gdb >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y gdb
+            fi
+            set +e
+            LD_LIBRARY_PATH="/tmp/d8${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 gdb --batch \
+              -ex 'set pagination off' \
+              -ex 'set print demangle on' \
+              -ex 'handle SIGILL stop print nopass' \
+              -ex 'handle SIGSEGV stop print nopass' \
+              -ex 'handle SIGABRT stop print nopass' \
+              -ex run \
+              -ex 'printf "\n=== SIGNAL STOP: PC / registers / stack ===\n"' \
+              -ex 'info symbol $pc' -ex 'info registers' -ex 'x/24i $pc-32' \
+              -ex 'bt 40' -ex 'info proc mappings' \
+              --args /tmp/d8/d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up \
+              --print-wasm-code --print-wasm-code-function-index=${{ inputs.wasm_function_index }} \
+              "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
+            rc=$?
+            set -e
+          else
+            set +e
+            LD_LIBRARY_PATH="/tmp/d8${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 90 /tmp/d8/d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up \
+              --print-wasm-code --print-wasm-code-function-index=${{ inputs.wasm_function_index }} \
+              "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
+            rc=$?
+            set -e
+          fi
           echo "$rc" > /tmp/poc.exit
           echo "poc_exit=$rc"
           cat /tmp/poc.log
