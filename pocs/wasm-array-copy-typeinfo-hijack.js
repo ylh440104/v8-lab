@@ -223,8 +223,8 @@ print('STAGE4 fakeobj wrote=' + planted + ' holder[0]===sentinel2 -> ' +
 // reach an address of our choosing outside the sandbox.
 const oEA = off(extA), oEB = off(extB);
 const wa = [], wb = [];
-for (let k = 0; k < 6; k++) { wa.push(wread32(oEA + 4 * k)); wb.push(wread32(oEB + 4 * k)); }
-print('EXT len=' + extA.length + ' size=' + Sandbox.getSizeOf(extA) +
+for (let k = 0; k < 6; k++) { wa.push(r32(oEA + 4 * k)); wb.push(r32(oEB + 4 * k)); }
+print('EXT addrA=' + oEA + ' base=' + base + ' reach=' + (oEA - base) +
       ' wordsA=' + wa.join(',') + ' wordsB=' + wb.join(','));
 let hIdx = -1;
 for (let k = 0; k < 6; k++) {
@@ -235,10 +235,10 @@ if (hIdx >= 0) {
   const orig = wa[hIdx];
   let r = '';
   const at = oEA + 4 * hIdx;
-  wwrite32(at, 0x0fffff00);
+  w32(at, 0x0fffff00);
   try { r = String.prototype.charCodeAt.call(extA, 0); } catch (e) { r = 'throw:' + e; }
   print('EXT hugeHandle -> ' + r);
-  wwrite32(at, orig);
+  w32(at, orig);
   let r2 = '';
   try { r2 = String.prototype.charCodeAt.call(extA, 0); } catch (e) { r2 = 'throw:' + e; }
   print('EXT restored -> ' + r2);
