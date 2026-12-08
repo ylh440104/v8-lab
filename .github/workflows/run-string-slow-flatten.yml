@@ -69,20 +69,18 @@ jobs:
               -ex 'set print demangle on' \
               -ex 'set breakpoint pending on' \
               -ex 'break __asan_report_load4' \
-              -ex 'commands 1' \
-              -ex 'silent' \
-              -ex 'printf \"\\n=== ASAN REPORT_LOAD4 entry (RDI is target address) ===\\n\"' \
-              -ex 'info registers rdi rsi rdx rcx rax' \
-              -ex 'bt 12' \
-              -ex 'continue' \
-              -ex 'end' \
               -ex 'handle SIGILL stop print nopass' \
               -ex 'handle SIGSEGV stop print nopass' \
-              -ex 'handle SIGABRT stop print nopass' \
               -ex run \
-              -ex 'printf "\n=== SIGNAL STOP: PC / registers / stack ===\n"' \
-              -ex 'info symbol $pc' -ex 'info registers' -ex 'x/24i $pc-32' \
-              -ex 'bt 40' -ex 'info proc mappings' \
+              -ex 'printf "\n=== FIRST STOP: ASan report entry or fatal signal ===\n"' \
+              -ex 'info registers rdi rsi rdx rcx rax rip' \
+              -ex 'bt 16' \
+              -ex continue \
+              -ex 'printf "\n=== SECOND STOP: fatal signal ===\n"' \
+              -ex 'info registers rdi rsi rdx rcx rax rip' \
+              -ex 'x/12i $pc-16' \
+              -ex 'bt 24' \
+              -ex 'info proc mappings' \
               --args /tmp/d8/d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up \
               --print-wasm-code --print-wasm-code-function-index=${{ inputs.wasm_function_index }} \
               "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
