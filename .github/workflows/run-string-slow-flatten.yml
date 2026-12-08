@@ -67,19 +67,23 @@ jobs:
             LD_LIBRARY_PATH="/tmp/d8${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 gdb --batch \
               -ex 'set pagination off' \
               -ex 'set print demangle on' \
-              -ex 'set breakpoint pending on' \
-              -ex 'break *(_ZN2v88internal4wasm18array_copy_wrapperEmjmjj+1695)' \
               -ex 'handle SIGILL stop print nopass' \
-              -ex 'handle SIGSEGV stop print nopass' \
+              -ex 'break v8::internal::wasm::array_copy_wrapper' \
               -ex run \
-              -ex 'printf "\n=== FIRST STOP: ASan report entry or fatal signal ===\n"' \
-              -ex 'info registers rdi rsi rdx rcx rax rip' \
-              -ex 'bt 16' \
+              -ex 'printf "\n=== array_copy_wrapper entry ===\n"' \
+              -ex 'set $loadpc=$pc+1695' \
+              -ex 'printf "runtime load-check PC = %p\n", $loadpc' \
+              -ex 'break *$loadpc' \
               -ex continue \
-              -ex 'printf "\n=== SECOND STOP: fatal signal ===\n"' \
+              -ex 'printf "\n=== before ASan load check ===\n"' \
               -ex 'info registers rdi rsi rdx rcx rax rip' \
-              -ex 'x/12i $pc-16' \
-              -ex 'bt 24' \
+              -ex 'x/4i $pc' \
+              -ex 'bt 12' \
+              -ex continue \
+              -ex 'printf "\n=== fatal trap ===\n"' \
+              -ex 'info registers rdi rsi rdx rcx rax rip' \
+              -ex 'x/8i $pc-12' \
+              -ex 'bt 20' \
               -ex 'info proc mappings' \
               --args /tmp/d8/d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up \
               --print-wasm-code --print-wasm-code-function-index=${{ inputs.wasm_function_index }} \
