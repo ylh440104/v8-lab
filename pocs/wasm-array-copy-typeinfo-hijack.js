@@ -100,9 +100,13 @@ print('CONTROL untouched=' + (r32(oB) === mapB &&
 // Read the externref encoding and craft the source payload while the array is
 // still an ordinary i8 array; tier-up and the TypeInfo flip happen afterwards so
 // no recompilation or allocation can interleave with the corrupted window.
+print('R1 oR=' + oR + ' refMap=' + r32(oR));
 const refTi = r32(r32(oR) + 0x14);
+print('R2 refTi=' + refTi);
 const refElem = r32(refTi + 0x8);
+print('R3 refElem=' + refElem);
 const ti = r32(mapA + 0x14);
+print('R4 ti=' + ti);
 const oldElem = r32(ti + 0x8);
 print('S1 refElem=' + refElem + ' oldElem=' + oldElem + ' ti=' + ti);
 
