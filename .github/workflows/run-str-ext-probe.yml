@@ -1,0 +1,56 @@
+name: run-str-ext-probe
+
+# Isolated no-build runner: reuses the persisted .94 ASan d8 artifact and runs a
+# single probe with --use-external-strings. This workflow never compiles V8.
+on:
+  workflow_dispatch:
+    inputs:
+      poc:
+        description: 'PoC path'
+        required: true
+        default: 'pocs/string-slow-flatten-external-leaf.js'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download persisted d8 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: d8-sandbox-asan
+          run-id: 48030134468
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: /tmp/d8-artifact
+      - name: Extract and run
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/d8
+          tar xzf /tmp/d8-artifact/d8-sandbox-probe.tar.gz -C /tmp/d8
+          chmod +x /tmp/d8/d8
+          /tmp/d8/d8 --version | tee /tmp/version.txt
+          set +e
+          LD_LIBRARY_PATH="/tmp/d8" timeout 90 /tmp/d8/d8 \
+            --sandbox-testing --allow-natives-syntax --use-external-strings \
+            "$GITHUB_WORKSPACE/${{ inputs.poc }}" > /tmp/poc.log 2>&1
+          rc=$?
+          set -e
+          echo "$rc" > /tmp/poc.exit
+          echo "poc_exit=$rc"
+          cat /tmp/poc.log
+          exit 0
+      - name: Upload run results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: str-ext-run-result
+          path: |
+            /tmp/version.txt
+            /tmp/poc.log
+            /tmp/poc.exit
+          retention-days: 14
