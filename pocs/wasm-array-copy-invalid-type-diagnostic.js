@@ -47,13 +47,12 @@ if (get32(src_map + kMapTypeInfoOffset) !== type_info) {
 }
 const field = type_info + kCanonicalElementTypeOffset;
 const original = get32(field);
-// Numeric ValueType encoding with the maximum 21-bit payload. The value kind
-// size table has only the defined numeric kinds; this makes its decoded index
-// far outside that table while keeping TypeKind == numeric.
-const malformedNumericType = 0x00000000;
+// Keep TypeKind numeric and use the maximum 21-bit payload. The resulting
+// numeric-kind index is far beyond the fixed value-kind-size table.
+const malformedNumericType = 0x1fffff00;
 print('TYPE_TABLE_OOB_TEST: old=', original,
       'new=0x' + malformedNumericType.toString(16),
-      '(numeric-kind index underflow after subtracting generic-type count)');
+      '(numeric-kind index exceeds fixed lookup table)');
 set32(field, malformedNumericType);
 print('TRIGGER: validated i8 array.copy length=64 (C helper path)');
 copy_u8(dst, 0, src, 0, 64);
