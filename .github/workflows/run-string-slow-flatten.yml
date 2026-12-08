@@ -71,11 +71,11 @@ jobs:
               -ex 'break v8::internal::wasm::array_copy_wrapper' \
               -ex run \
               -ex 'printf "\n=== array_copy_wrapper entry ===\n"' \
-              -ex 'set $loadpc=$pc+1695' \
+              -ex 'set $loadpc=$pc+1682' \
               -ex 'printf "runtime load-check PC = %p\n", $loadpc' \
               -ex 'break *$loadpc' \
               -ex continue \
-              -ex 'printf "\n=== before ASan load check ===\n"' \
+              -ex 'printf "\n=== before __asan_report_load4 call; rdi is address ===\n"' \
               -ex 'info registers rdi rsi rdx rcx rax rip' \
               -ex 'x/4i $pc' \
               -ex 'bt 12' \
