@@ -67,6 +67,15 @@ jobs:
             LD_LIBRARY_PATH="/tmp/d8${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" timeout 120 gdb --batch \
               -ex 'set pagination off' \
               -ex 'set print demangle on' \
+              -ex 'set breakpoint pending on' \
+              -ex 'break __asan_report_load4' \
+              -ex 'commands 1' \
+              -ex 'silent' \
+              -ex 'printf \"\\n=== ASAN REPORT_LOAD4 entry (RDI is target address) ===\\n\"' \
+              -ex 'info registers rdi rsi rdx rcx rax' \
+              -ex 'bt 12' \
+              -ex 'continue' \
+              -ex 'end' \
               -ex 'handle SIGILL stop print nopass' \
               -ex 'handle SIGSEGV stop print nopass' \
               -ex 'handle SIGABRT stop print nopass' \
