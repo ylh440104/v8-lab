@@ -1,0 +1,54 @@
+name: run-array-copy-hijack
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        required: true
+      artifact:
+        required: true
+        default: d8-sandbox-asan
+permissions:
+  contents: read
+  actions: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: /tmp/d8-artifact
+      - shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh /tmp/d8-artifact
+          mkdir -p /tmp/d8
+          tar xzf /tmp/d8-artifact/d8-sandbox-probe.tar.gz -C /tmp/d8
+          cd /tmp/d8
+          chmod +x d8
+          ./d8 --version | tee /tmp/version.txt
+          set +e
+          mkdir -p pocs/lib
+          cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" pocs/lib/
+          timeout 150 ./d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up \
+            "$GITHUB_WORKSPACE/pocs/wasm-array-copy-typeinfo-hijack.js" > /tmp/poc.log 2>&1
+          rc=$?
+          set -e
+          echo "$rc" > /tmp/poc.exit
+          echo "poc_exit=$rc"
+          cat /tmp/poc.log
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: array-copy-hijack-result
+          path: |
+            /tmp/version.txt
+            /tmp/poc.log
+            /tmp/poc.exit
+          retention-days: 14
