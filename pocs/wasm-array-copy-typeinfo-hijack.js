@@ -76,6 +76,11 @@ const sentinel2 = {mark: 'two'};
 const holder = [sentinel];
 const refProbe = x.alloc_ref(1);
 
+// Drain the young generation *before* the flip: afterwards the heap must not be
+// collected while the i8 map claims reference elements, and a fresh semi-space
+// gives the remaining prints enough room to avoid a scavenge entirely.
+%CollectGarbage(null);
+
 const oSrc = off(src), oA = off(A), oB = off(B), oT = off(T), oR = off(refProbe);
 const oHolder = off(holder), oSentinel = off(sentinel);
 print('LAYOUT src=' + oSrc + ' A=' + oA + ' B=' + oB + ' T=' + oT +
@@ -110,7 +115,7 @@ const oldElem = r32(ti + 0x8 - 1);
 print('META refElem=' + refElem + ' oldElem=' + oldElem);
 
 // Stage 2/3: craft the source payload, then flip and copy.
-const kHuge = 0x01000000;            // 16 Mi elements
+const kHuge = 0x00100000;            // 1 Mi elements: covers the whole neighbour area
 function put32(at, v) {
   for (let i = 0; i < 4; i++) x.set_u8(src, at + i, (v >>> (8 * i)) & 0xff);
 }
