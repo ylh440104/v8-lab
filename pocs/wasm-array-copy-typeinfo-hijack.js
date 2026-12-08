@@ -117,6 +117,7 @@ function put32(at, v) {
 for (let i = 0; i < LEN_SRC; i++) x.set_u8(src, i, 0);
 put32(target, mapB);
 put32(target + lenField, kHuge);
+put32(target + 4, kHuge);            // some accessors may bound-check another slot
 const n = Math.max(21, Math.ceil((target + lenField + 4) / 4) + 1);
 print('STAGE2 n=' + n + ' span=' + (4 * n) + ' huge=' + kHuge);
 
@@ -134,6 +135,10 @@ if (r32(oB) !== mapB || r32(oB + lenField) !== kHuge) {
 
 // Stage 4: everything below uses only Wasm get_u8/set_u8 through the window.
 const base = oB + header;
+function tryRead(i) { try { return 'ok:' + (x.get_u8(B, i) & 0xff); } catch (e) { return 'trap'; } }
+print('STAGE3 probes i0=' + tryRead(0) + ' i63=' + tryRead(63) +
+      ' i64=' + tryRead(64) + ' i1000=' + tryRead(1000) +
+      ' i1e6=' + tryRead(1000000));
 function wread32(addr) {
   let v = 0;
   for (let k = 0; k < 4; k++) v |= (x.get_u8(B, addr - base) & 0xff) << (8 * k);
