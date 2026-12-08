@@ -26,7 +26,6 @@ jobs:
       - shell: bash
         run: |
           set -euo pipefail
-          ls -lh /tmp/d8-artifact
           mkdir -p /tmp/d8
           tar xzf /tmp/d8-artifact/d8-sandbox-probe.tar.gz -C /tmp/d8
           cd /tmp/d8
@@ -35,7 +34,7 @@ jobs:
           set +e
           mkdir -p pocs/lib
           cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" pocs/lib/
-          timeout 150 ./d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up \
+          timeout 150 ./d8 --sandbox-testing --allow-natives-syntax --wasm-sync-tier-up --use-external-strings \
             "$GITHUB_WORKSPACE/pocs/wasm-array-copy-typeinfo-hijack.js" > /tmp/poc.log 2>&1
           rc=$?
           set -e
