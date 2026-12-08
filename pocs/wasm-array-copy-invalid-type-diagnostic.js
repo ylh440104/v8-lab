@@ -37,6 +37,8 @@ builder.addFunction(
 
 const instance = builder.instantiate();
 const {alloc_u8, copy_u8} = instance.exports;
+print('TIERUP: request TurboFan for copy_u8 (function index 1)');
+%WasmTierUpFunction(copy_u8);
 const dst = alloc_u8(64);
 const src = alloc_u8(64);
 const dst_map = get32(ptr(dst) + kMapOffset);
