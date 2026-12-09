@@ -1,26 +1,21 @@
 name: build-str-ext-nocage
-
-# Controlled experiment for the StringSlowFlatten leaf copy.
-# Builds d8 with the sandbox memory-corruption API but with the test-only
-# ExternalStringsCage disabled, so external string payloads live on the normal
-# heap exactly as they do in a production build.
+# Controlled .94 release-mode check of the StringSlowFlatten external-string read.
+# ExternalStringsCage is disabled only to model ordinary owning external strings;
+# payloads are test-generated marker pages, never real process data.
 on:
   workflow_dispatch:
     inputs:
       v8_ref:
-        description: 'V8 ref'
+        description: Exact V8 ref
         required: true
-        default: '2b32f9eaaafbbfbc45c080487beb6b9b37c7de0c'
+        default: 2b32f9eaaafbbfbc45c080487beb6b9b37c7de0c
       poc_path:
-        description: 'Repository-relative probe path'
+        description: Repository-relative controlled probe
         required: true
-        default: 'pocs/str-ext-plainheap-control.js'
-      build_mode:
-        description: 'asan or release'
-        required: true
-        default: 'release'
+        default: pocs/str-ext-plainheap-control.js
 permissions:
   contents: read
+  actions: read
 env:
   DEPOT_TOOLS_UPDATE: '1'
 jobs:
@@ -46,77 +41,71 @@ jobs:
           cat > .gclient <<'GCLIENT'
           solutions = [{"name": "v8", "url": "https://chromium.googlesource.com/v8/v8.git", "deps_file": "DEPS", "managed": True, "custom_deps": {}, "custom_vars": {}}]
           GCLIENT
-      - name: Sync source and dependencies
+      - name: Sync exact V8 ref
         run: |
           cd "$HOME/ws"
           gclient sync --no-history -D --force -j 4
           gclient sync --no-history -D --force -j 4 --revision "v8@${{ inputs.v8_ref }}"
           cd "$HOME/ws/v8"
           git rev-parse HEAD | tee "$HOME/v8_head.txt"
-      - name: Disable ExternalStringsCage for external string payloads
+      - name: Disable test-only ExternalStringsCage for owning resources
         run: |
-          python3 "${GITHUB_WORKSPACE}/tools/disable_ext_strings_cage.py" \\
-            "$HOME/ws/v8/src/strings/owning-external-string-resource.h"
-          grep -n "unique_ptr<CharT" "$HOME/ws/v8/src/strings/owning-external-string-resource.h" | head
-      - name: Generate x64 d8 build (${{ inputs.build_mode }})
+          python3 "$GITHUB_WORKSPACE/tools/disable_ext_strings_cage.py" "$HOME/ws/v8/src/strings/owning-external-string-resource.h"
+          grep -n "unique_ptr<CharT" "$HOME/ws/v8/src/strings/owning-external-string-resource.h"
+      - name: Generate x64 release d8
         run: |
           cd "$HOME/ws/v8"
           mkdir -p out/probe
-          printf '%s\\n' \\
-            'target_cpu = "x64"' \\
-            'v8_target_cpu = "x64"' \\
-            'is_component_build = false' \\
-            'v8_monolithic = true' \\
-            'v8_use_external_startup_data = false' \\
-            'v8_enable_sandbox = true' \\
-            'v8_enable_pointer_compression = true' \\
-            'v8_enable_memory_corruption_api = true' \\
-            'v8_enable_object_print = true' \\
-            'v8_enable_disassembler = true' \\
-            'symbol_level = 1' \\
-            'is_debug = false' \\
-            'dcheck_always_on = false' \\
-            > out/probe/args.gn
-          if [ "${{ inputs.build_mode }}" = "asan" ]; then
-            printf 'is_asan = true\\n' >> out/probe/args.gn
-          fi
+          cat > out/probe/args.gn <<'GN'
+          target_cpu = "x64"
+          v8_target_cpu = "x64"
+          is_component_build = false
+          v8_monolithic = true
+          v8_use_external_startup_data = false
+          v8_enable_sandbox = true
+          v8_enable_pointer_compression = true
+          v8_enable_memory_corruption_api = true
+          v8_enable_object_print = true
+          v8_enable_disassembler = true
+          symbol_level = 1
+          is_debug = false
+          dcheck_always_on = false
+          GN
           cat out/probe/args.gn
           gn gen out/probe
       - name: Build d8
         run: |
           cd "$HOME/ws/v8"
-          time autoninja -C out/probe d8
-      - name: Persist d8 artifact
+          autoninja -C out/probe d8
+      - name: Persist release artifact
         uses: actions/upload-artifact@v4
         with:
-          name: d8-nocage-${{ inputs.build_mode }}
+          name: d8-nocage-release
           path: |
             ~/ws/v8/out/probe/d8
-            ~/ws/v8/out/probe/libsanitizer_shared_hooks.so
             ~/v8_head.txt
           retention-days: 14
-      - name: Run probe
+      - name: Run marker-only release probe
         shell: bash
         run: |
+          set -euo pipefail
           cd "$GITHUB_WORKSPACE"
           D8="$HOME/ws/v8/out/probe/d8"
-          export LD_LIBRARY_PATH="$HOME/ws/v8/out/probe"
           "$D8" --version | tee /tmp/version.txt
           "$D8" --sandbox-testing -e 'print("Sandbox=", typeof Sandbox, " corrupt=", typeof Sandbox.corruptObjectField)' | tee /tmp/api.txt
           set +e
-          timeout 90 "$D8" --sandbox-testing --allow-natives-syntax --use-external-strings \\
-            "$GITHUB_WORKSPACE/${{ inputs.poc_path }}" > /tmp/poc.log 2>&1
+          timeout 90 "$D8" --sandbox-testing --allow-natives-syntax --use-external-strings "$GITHUB_WORKSPACE/${{ inputs.poc_path }}" > /tmp/poc.log 2>&1
           rc=$?
           set -e
           echo "$rc" > /tmp/poc.exit
           echo "poc_exit=$rc"
           cat /tmp/poc.log
           exit 0
-      - name: Upload diagnostic artifacts
+      - name: Upload diagnostic result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: str-ext-nocage-result
+          name: str-ext-nocage-release-result
           path: |
             /tmp/version.txt
             /tmp/api.txt
