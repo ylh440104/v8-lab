@@ -77,12 +77,13 @@ jobs:
         run: |
           cd "$HOME/ws/v8"
           autoninja -C out/probe d8
-      - name: Persist release artifact
+      - name: Persist d8 artifact
         uses: actions/upload-artifact@v4
         with:
           name: d8-nocage-release
           path: |
             ~/ws/v8/out/probe/d8
+            ~/ws/v8/out/probe/icudtl.dat
             ~/v8_head.txt
           retention-days: 14
       - name: Run marker-only release probe
