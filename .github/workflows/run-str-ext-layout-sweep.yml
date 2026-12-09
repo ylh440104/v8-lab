@@ -3,9 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
+        description: No-cage release build run ID
         required: true
         default: '48206358906'
+      asan_build_run_id:
+        description: Exact .94 ASan build run ID supplying matching ICU data
+        required: true
+        default: '48030134468'
       artifact:
+        description: No-cage release d8 artifact
         required: true
         default: d8-nocage-release
 permissions:
@@ -17,27 +23,31 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - name: Download exact .94 no-cage release d8 (no build)
+        uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.artifact }}
           run-id: ${{ inputs.build_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          path: /tmp/d8-artifact
-      - name: Extract and run (no build)
+          path: /tmp/release-artifact
+      - name: Download matching .94 ICU data (no build)
+        uses: actions/download-artifact@v4
+        with:
+          name: d8-sandbox-asan
+          run-id: ${{ inputs.asan_build_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: /tmp/asan-artifact
+      - name: Extract and run only the generated-marker probe
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/d8
-          if [ -f /tmp/d8-artifact/d8-sandbox-probe.tar.gz ]; then
-            tar xzf /tmp/d8-artifact/d8-sandbox-probe.tar.gz -C /tmp/d8
-          else
-            cp /tmp/d8-artifact/ws/v8/out/probe/d8 /tmp/d8/d8
-            cp /tmp/d8-artifact/ws/v8/out/probe/icudtl.dat /tmp/d8/icudtl.dat
-          fi
-          test -x /tmp/d8/d8 || chmod +x /tmp/d8/d8
-          test -f /tmp/d8/icudtl.dat
-          mkdir -p /tmp/d8/pocs
+          test -x /tmp/release-artifact/ws/v8/out/probe/d8
+          mkdir -p /tmp/d8/pocs /tmp/asan-unpacked
+          cp /tmp/release-artifact/ws/v8/out/probe/d8 /tmp/d8/d8
+          tar xzf /tmp/asan-artifact/d8-sandbox-probe.tar.gz -C /tmp/asan-unpacked
+          cp /tmp/asan-unpacked/icudtl.dat /tmp/d8/icudtl.dat
           cp "$GITHUB_WORKSPACE/pocs/ext-pad-a.txt" /tmp/d8/pocs/
           cp "$GITHUB_WORKSPACE/pocs/ext-pad-b.txt" /tmp/d8/pocs/
           cp "$GITHUB_WORKSPACE/pocs/str-ext-release-layout-sweep.js" /tmp/d8/pocs/
@@ -49,6 +59,7 @@ jobs:
           set -e
           echo "$rc" > /tmp/poc.exit
           cat /tmp/poc.log
+          exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
