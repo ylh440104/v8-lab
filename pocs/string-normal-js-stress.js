@@ -58,7 +58,7 @@
   eq('slice-oob', longAscii.slice(0, 10000).length, longAscii.length);
 
   // 6. Split / replace / match with cons input.
-  eq('split.parts', (a + b + a).split('x').length, 2);
+  eq('split.parts', (a + b + a).split('x').length, 9);
   eq('replace.length', (a + b + a).replace(/x+/g, 'Y').length, a.length + 1 + a.length);
   eq('replaceAll.length', (a + b + a).replaceAll('x', '').length, a.length * 2);
   eq('match.capture', (a + b + a).match(/(x+)/)[1].length, 8);
