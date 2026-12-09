@@ -3,11 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: Release no-cage build run ID
         required: true
         default: '48206358906'
       artifact:
-        description: Release d8 artifact name
         required: true
         default: d8-nocage-release
 permissions:
@@ -37,14 +35,16 @@ jobs:
             find /tmp/d8-artifact -type f -name d8 -exec cp {} /tmp/d8/d8 \;
             find /tmp/d8-artifact -type f -name icudtl.dat -exec cp {} /tmp/d8/icudtl.dat \;
           fi
-          chmod +x /tmp/d8/d8
+          test -x /tmp/d8/d8 || chmod +x /tmp/d8/d8
+          test -f /tmp/d8/icudtl.dat
           mkdir -p /tmp/d8/pocs
-          cp "$GITHUB_WORKSPACE/pocs/ext-layout-"*.txt /tmp/d8/pocs/
+          cp "$GITHUB_WORKSPACE/pocs/ext-pad-a.txt" /tmp/d8/pocs/
+          cp "$GITHUB_WORKSPACE/pocs/ext-pad-b.txt" /tmp/d8/pocs/
           cp "$GITHUB_WORKSPACE/pocs/str-ext-release-layout-sweep.js" /tmp/d8/pocs/
           cd /tmp/d8
-          ./d8 --version | tee /tmp/version.txt
+          ./d8 --icu-data-file=/tmp/d8/icudtl.dat --version | tee /tmp/version.txt
           set +e
-          timeout 90 ./d8 --sandbox-testing --allow-natives-syntax --use-external-strings pocs/str-ext-release-layout-sweep.js > /tmp/poc.log 2>&1
+          timeout 90 ./d8 --icu-data-file=/tmp/d8/icudtl.dat --sandbox-testing --allow-natives-syntax --use-external-strings pocs/str-ext-release-layout-sweep.js > /tmp/poc.log 2>&1
           rc=$?
           set -e
           echo "$rc" > /tmp/poc.exit
