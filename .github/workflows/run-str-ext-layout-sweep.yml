@@ -34,12 +34,11 @@ jobs:
           if [ -f /tmp/d8-artifact/d8-sandbox-probe.tar.gz ]; then
             tar xzf /tmp/d8-artifact/d8-sandbox-probe.tar.gz -C /tmp/d8
           else
-            cp /tmp/d8-artifact/d8 /tmp/d8/d8
-            cp /tmp/d8-artifact/icudtl.dat /tmp/d8/icudtl.dat
+            find /tmp/d8-artifact -type f -name d8 -exec cp {} /tmp/d8/d8 \;
+            find /tmp/d8-artifact -type f -name icudtl.dat -exec cp {} /tmp/d8/icudtl.dat \;
           fi
           chmod +x /tmp/d8/d8
           mkdir -p /tmp/d8/pocs
-          cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" /tmp/d8/pocs/lib/wasm-module-builder.js 2>/dev/null || true
           cp "$GITHUB_WORKSPACE/pocs/ext-layout-"*.txt /tmp/d8/pocs/
           cp "$GITHUB_WORKSPACE/pocs/str-ext-release-layout-sweep.js" /tmp/d8/pocs/
           cd /tmp/d8
