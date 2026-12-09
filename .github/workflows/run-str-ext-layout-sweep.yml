@@ -3,15 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: No-cage release build run ID
         required: true
         default: '48206358906'
       asan_build_run_id:
-        description: Exact .94 ASan build run ID supplying matching ICU data
         required: true
         default: '48030134468'
       artifact:
-        description: No-cage release d8 artifact
         required: true
         default: d8-nocage-release
 permissions:
@@ -23,31 +20,34 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Download exact .94 no-cage release d8 (no build)
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.artifact }}
           run-id: ${{ inputs.build_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           path: /tmp/release-artifact
-      - name: Download matching .94 ICU data (no build)
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: d8-sandbox-asan
           run-id: ${{ inputs.asan_build_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           path: /tmp/asan-artifact
-      - name: Extract and run only the generated-marker probe
+      - name: Run bounded generated-marker probe (no build)
         shell: bash
         run: |
           set -euo pipefail
-          test -x /tmp/release-artifact/ws/v8/out/probe/d8
           mkdir -p /tmp/d8/pocs /tmp/asan-unpacked
-          cp /tmp/release-artifact/ws/v8/out/probe/d8 /tmp/d8/d8
-          tar xzf /tmp/asan-artifact/d8-sandbox-probe.tar.gz -C /tmp/asan-unpacked
-          cp /tmp/asan-unpacked/icudtl.dat /tmp/d8/icudtl.dat
+          D8=$(find /tmp/release-artifact -type f -name d8 -print -quit)
+          test -n "$D8"
+          cp "$D8" /tmp/d8/d8
+          ASAN_TAR=$(find /tmp/asan-artifact -type f -name 'd8-sandbox-probe.tar.gz' -print -quit)
+          test -n "$ASAN_TAR"
+          tar xzf "$ASAN_TAR" -C /tmp/asan-unpacked
+          ICU=$(find /tmp/asan-unpacked -type f -name icudtl.dat -print -quit)
+          test -n "$ICU"
+          cp "$ICU" /tmp/d8/icudtl.dat
           cp "$GITHUB_WORKSPACE/pocs/ext-pad-a.txt" /tmp/d8/pocs/
           cp "$GITHUB_WORKSPACE/pocs/ext-pad-b.txt" /tmp/d8/pocs/
           cp "$GITHUB_WORKSPACE/pocs/str-ext-release-layout-sweep.js" /tmp/d8/pocs/
