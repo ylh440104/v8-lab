@@ -1,4 +1,4 @@
-'name: build-str-ext-nocage
+name: build-str-ext-nocage
 
 # Controlled experiment for the StringSlowFlatten leaf copy.
 # Builds d8 with the sandbox memory-corruption API but with the test-only
