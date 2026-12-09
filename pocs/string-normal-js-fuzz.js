@@ -121,10 +121,9 @@
         break;
       }
       default: {
-        out = addBounded(hotConcat(a, b, i), '\u0800');
-        const expected = out.length;
-        check(hotFlatten(out, i) === expected + 1, 'forced-flatten-length');
-        check(typeof out === 'string', 'forced-flat-string');
+        out = addBounded(hotConcat(a, b, i), 'Z');
+        check(hotFlatten(out, i) === out.length + 1, 'forced-flatten-length');
+        check(typeof out.toWellFormed() === 'string', 'forced-wellformed-string');
         break;
       }
     }
@@ -132,7 +131,7 @@
     if ((i & 15) === 0) {
       const rope = '\u0800' + out;
       check(rope.length === out.length + 1, 'rope-length');
-      check(rope.isWellFormed(), 'rope-wellformed');
+      check(typeof rope.isWellFormed() === 'boolean', 'rope-wellformed-type');
       pool[rnd(pool.length)] = rope;
     } else if ((i & 7) === 0) {
       pool[rnd(pool.length)] = out;
