@@ -42,6 +42,7 @@ jobs:
           D8=$(find /tmp/release-artifact -type f -name d8 -print -quit)
           test -n "$D8"
           cp "$D8" /tmp/d8/d8
+          chmod +x /tmp/d8/d8
           ASAN_TAR=$(find /tmp/asan-artifact -type f -name 'd8-sandbox-probe.tar.gz' -print -quit)
           test -n "$ASAN_TAR"
           tar xzf "$ASAN_TAR" -C /tmp/asan-unpacked
