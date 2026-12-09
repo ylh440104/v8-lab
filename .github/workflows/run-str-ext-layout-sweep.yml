@@ -1,0 +1,61 @@
+name: run-str-ext-layout-sweep
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Release no-cage build run ID
+        required: true
+        default: '48206358906'
+      artifact:
+        description: Release d8 artifact name
+        required: true
+        default: d8-nocage-release
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: /tmp/d8-artifact
+      - name: Extract and run (no build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/d8
+          if [ -f /tmp/d8-artifact/d8-sandbox-probe.tar.gz ]; then
+            tar xzf /tmp/d8-artifact/d8-sandbox-probe.tar.gz -C /tmp/d8
+          else
+            cp /tmp/d8-artifact/d8 /tmp/d8/d8
+            cp /tmp/d8-artifact/icudtl.dat /tmp/d8/icudtl.dat
+          fi
+          chmod +x /tmp/d8/d8
+          mkdir -p /tmp/d8/pocs
+          cp "$GITHUB_WORKSPACE/pocs/lib/wasm-module-builder.js" /tmp/d8/pocs/lib/wasm-module-builder.js 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE/pocs/ext-layout-"*.txt /tmp/d8/pocs/
+          cp "$GITHUB_WORKSPACE/pocs/str-ext-release-layout-sweep.js" /tmp/d8/pocs/
+          cd /tmp/d8
+          ./d8 --version | tee /tmp/version.txt
+          set +e
+          timeout 90 ./d8 --sandbox-testing --allow-natives-syntax --use-external-strings pocs/str-ext-release-layout-sweep.js > /tmp/poc.log 2>&1
+          rc=$?
+          set -e
+          echo "$rc" > /tmp/poc.exit
+          cat /tmp/poc.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: str-ext-layout-sweep-result
+          path: |
+            /tmp/version.txt
+            /tmp/poc.log
+            /tmp/poc.exit
+          retention-days: 14
