@@ -1,0 +1,117 @@
+name: build-str-ext-wtf-check
+
+# Diagnostic build: stock .94 sandbox/ASan configuration (ExternalStringsCage
+# left intact) plus release-mode bounds checks in String::WriteToFlat leaf
+# copies. Used to confirm the root cause of the StringSlowFlatten over-read.
+on:
+  workflow_dispatch:
+    inputs:
+      v8_ref:
+        description: 'V8 ref'
+        required: true
+        default: '2b32f9eaaafbbfbc45c080487beb6b9b37c7de0c'
+      poc_path:
+        description: 'PoC path'
+        required: true
+        default: 'pocs/str-ext-pageleak-748179793.js'
+permissions:
+  contents: read
+env:
+  DEPOT_TOOLS_UPDATE: '1'
+jobs:
+  x64-d8:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/lib/jvm || true
+          sudo apt-get clean || true
+          df -h /
+      - name: Install depot_tools
+        run: |
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          "$HOME/depot_tools/ensure_bootstrap"
+      - name: Configure gclient
+        run: |
+          mkdir -p "$HOME/ws"
+          cd "$HOME/ws"
+          printf 'solutions = [{"name": "v8", "url": "https://chromium.googlesource.com/v8/v8.git", "deps_file": "DEPS", "managed": True, "custom_deps": {}, "custom_vars": {}}]\n' > .gclient
+      - name: Sync source and dependencies
+        run: |
+          cd "$HOME/ws"
+          gclient sync --no-history -D --force -j 4
+          gclient sync --no-history -D --force -j 4 --revision "v8@${{ inputs.v8_ref }}"
+          cd "$HOME/ws/v8"
+          git rev-parse HEAD | tee "$HOME/v8_head.txt"
+      - name: Add WriteToFlat leaf bounds checks
+        run: |
+          python3 "${GITHUB_WORKSPACE}/tools/add_write_to_flat_bounds_check.py" \
+            "$HOME/ws/v8/src/objects/string.cc"
+          grep -n "SBXCHECK_LE(length, str->length())" "$HOME/ws/v8/src/objects/string.cc"
+      - name: Generate x64 ASan d8 build
+        run: |
+          cd "$HOME/ws/v8"
+          mkdir -p out/probe
+          printf '%s\n' \
+            'target_cpu = "x64"' \
+            'v8_target_cpu = "x64"' \
+            'is_component_build = false' \
+            'v8_monolithic = true' \
+            'v8_use_external_startup_data = false' \
+            'v8_enable_sandbox = true' \
+            'v8_enable_pointer_compression = true' \
+            'v8_enable_memory_corruption_api = true' \
+            'v8_enable_object_print = true' \
+            'v8_enable_disassembler = true' \
+            'symbol_level = 1' \
+            'is_debug = false' \
+            'dcheck_always_on = false' \
+            'is_asan = true' \
+            > out/probe/args.gn
+          cat out/probe/args.gn
+          gn gen out/probe
+      - name: Build d8
+        run: |
+          cd "$HOME/ws/v8"
+          time autoninja -C out/probe d8
+      - name: Persist d8 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: d8-wtf-check-asan
+          path: |
+            ~/ws/v8/out/probe/d8
+            ~/ws/v8/out/probe/libsanitizer_shared_hooks.so
+            ~/v8_head.txt
+          retention-days: 14
+      - name: Run probe
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          D8="$HOME/ws/v8/out/probe/d8"
+          export LD_LIBRARY_PATH="$HOME/ws/v8/out/probe"
+          "$D8" --version | tee /tmp/version.txt
+          "$D8" --sandbox-testing -e 'print("Sandbox=", typeof Sandbox, " corrupt=", typeof Sandbox.corruptObjectField)' | tee /tmp/api.txt
+          set +e
+          timeout 90 "$D8" --sandbox-testing --allow-natives-syntax --use-external-strings \
+            "$GITHUB_WORKSPACE/${{ inputs.poc_path }}" > /tmp/poc.log 2>&1
+          rc=$?
+          set -e
+          echo "$rc" > /tmp/poc.exit
+          echo "poc_exit=$rc"
+          cat /tmp/poc.log
+          exit 0
+      - name: Upload diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: str-ext-wtf-check-result
+          path: |
+            /tmp/version.txt
+            /tmp/api.txt
+            /tmp/poc.log
+            /tmp/poc.exit
+            ~/v8_head.txt
+          retention-days: 14
