@@ -1,4 +1,4 @@
-name: build-str-ext-nocage
+'name: build-str-ext-nocage
 
 # Controlled experiment for the StringSlowFlatten leaf copy.
 # Builds d8 with the sandbox memory-corruption API but with the test-only
@@ -43,7 +43,9 @@ jobs:
         run: |
           mkdir -p "$HOME/ws"
           cd "$HOME/ws"
-          printf 'solutions = [{"name": "v8", "url": "https://chromium.googlesource.com/v8/v8.git", "deps_file": "DEPS", "managed": True, "custom_deps": {}, "custom_vars": {}}]\\n' > .gclient
+          cat > .gclient <<'GCLIENT'
+          solutions = [{"name": "v8", "url": "https://chromium.googlesource.com/v8/v8.git", "deps_file": "DEPS", "managed": True, "custom_deps": {}, "custom_vars": {}}]
+          GCLIENT
       - name: Sync source and dependencies
         run: |
           cd "$HOME/ws"
