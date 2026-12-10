@@ -93,7 +93,7 @@ const wideMap = Sandbox.getObjectAt(wideMapTagged);
 const wideTypeInfoTagged = Sandbox.readObjectField(wideMap, 0x14);
 const wideTypeInfo = Sandbox.getObjectAt(wideTypeInfoTagged);
 const i64ElementType = Sandbox.readObjectField(wideTypeInfo, 0x8);
-const strideByte = Sandbox.readObjectField(map, 4, 8);
+const strideByte = Sandbox.readObjectField(map, 9, 8);
 print('MARK element-types=' + oldElementType + '/' + i64ElementType +
       ' stride=' + strideByte);
 if (dataOffset < 0 || strideByte !== 1 || oldElementType === i64ElementType) {
