@@ -11,6 +11,11 @@ if (typeof Sandbox !== 'object' ||
   throw new Error('requires isolated sandbox-testing d8 memory corruption API');
 }
 
+// Create the test-only view early so a sandbox failure is localized before
+// module construction and tier-up.
+const view = new DataView(new Sandbox.MemoryView(0, 0x100000000));
+print('MARK view-created');
+
 d8.file.execute('pocs/lib/wasm-module-builder.js');
 
 const builder = new WasmModuleBuilder();
@@ -58,8 +63,9 @@ if (get_i8(dst, 0) !== data[0] || get_i8(dst, 63) !== data[63]) {
 }
 print('CONTROL_OK: valid i8 array.init_data length=64');
 
-const view = new DataView(new Sandbox.MemoryView(0, 0x100000000));
+print('MARK before-address-and-metadata');
 const addr = Sandbox.getAddressOf(dst);
+print('MARK address=' + addr);
 const size = Sandbox.getSizeOf(dst);
 const map = view.getUint32(addr, true);
 const typeInfo = view.getUint32(map + 0x14 - 1, true);
