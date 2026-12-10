@@ -63,6 +63,11 @@ const wide = alloc_i64(1);
 const guardBefore = alloc_i8(128);
 const dst = alloc_i8(64);
 const guardAfter = alloc_i8(256);
+const SNAP = 192;
+// Allocate JS buffers before capturing raw sandbox addresses, avoiding GC after
+// the addresses are taken.
+const before = new Uint8Array(SNAP);
+const changedMask = new Uint8Array(SNAP);
 
 // Baseline: valid Wasm operation and input bytes.
 %WasmTierUpFunction(init_i8);
@@ -104,10 +109,9 @@ const guardAfterAddress = Sandbox.getAddressOf(guardAfter);
 if (guardAfterAddress !== addr + size) {
   throw new Error('guard array is not adjacent; refusing to use raw memory window');
 }
-const SNAP = 192;
-const before = new Uint8Array(SNAP);
-const changedMask = new Uint8Array(SNAP);
-for (let i = 0; i < SNAP; i++) before[i] = get_i8(guardAfter, i);
+print('MARK before-guard-snapshot');
+for (let i = 0; i < SNAP; i++) before[i] = view.getUint8(guardAfterAddress + 12 + i);
+print('MARK guard-snapshot-complete');
 
 // The only corruption is the test-only TypeInfo element-kind field. The Map's
 // physical stride remains one byte. The source segment is 512 bytes, so the
@@ -150,7 +154,7 @@ const metadataRestored =
     Sandbox.readObjectField(typeInfo, 0x8) === oldElementType;
 const windowRestored = (() => {
   for (let i = 0; i < SNAP; i++) {
-    if ((get_i8(guardAfter, i) & 0xff) !== before[i]) return false;
+    if (view.getUint8(guardAfterAddress + 12 + i) !== before[i]) return false;
   }
   return true;
 })();
