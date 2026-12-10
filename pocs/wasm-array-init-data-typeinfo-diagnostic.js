@@ -50,10 +50,19 @@ builder.addFunction('get_i8',
       kExprLocalGet, 0, kExprLocalGet, 1, kGCPrefix, kExprArrayGetU, $i8,
     ])
     .exportFunc();
+builder.addFunction('set_i8',
+    makeSig([wasmRefType($i8), kWasmI32, kWasmI32], []))
+    .addBody([
+      kExprLocalGet, 0, kExprLocalGet, 1, kExprLocalGet, 2,
+      kGCPrefix, kExprArraySet, $i8,
+    ])
+    .exportFunc();
 
-const {alloc_i8, alloc_i64, init_i8, get_i8} = builder.instantiate().exports;
-const dst = alloc_i8(64);
+const {alloc_i8, alloc_i64, init_i8, get_i8, set_i8} = builder.instantiate().exports;
 const wide = alloc_i64(1);
+const guardBefore = alloc_i8(128);
+const dst = alloc_i8(64);
+const guardAfter = alloc_i8(256);
 
 // Baseline: valid Wasm operation and input bytes.
 %WasmTierUpFunction(init_i8);
@@ -66,39 +75,45 @@ print('CONTROL_OK: valid i8 array.init_data length=64');
 print('MARK before-address-and-metadata');
 const addr = Sandbox.getAddressOf(dst);
 print('MARK address=' + addr);
-const size = Sandbox.getSizeOf(dst);
-const map = view.getUint32(addr, true);
-const typeInfo = view.getUint32(map + 0x14 - 1, true);
-const oldElementType = view.getUint32(typeInfo + 0x8 - 1, true);
-const wideMap = view.getUint32(Sandbox.getAddressOf(wide), true);
-const wideTypeInfo = view.getUint32(wideMap + 0x14 - 1, true);
-const i64ElementType = view.getUint32(wideTypeInfo + 0x8 - 1, true);
-const strideByte = view.getUint8(map + 4);
-
-// Discover the actual in-object character/data start using the known 64-byte
-// control pattern; do not infer or follow any heap pointer.
-let dataOffset = -1;
-for (let off = 0; off + 64 <= size; off++) {
-  let match = true;
-  for (let i = 0; i < 64; i++) {
-    if (view.getUint8(addr + off + i) !== data[i]) { match = false; break; }
-  }
-  if (match) { dataOffset = off; break; }
-}
+// On this x64 build WasmArray header=12 bytes and the aligned 64-byte i8
+// payload gives a 76-byte allocation. The payload begins at byte 12.
+const size = 12 + ((64 + 3) & ~3);
+const dataOffset = 12;
+print('MARK object-size=' + size);
+// Read metadata only via the documented sandbox-testing object-field helpers.
+const mapTagged = Sandbox.readObjectField(dst, 0);
+const map = Sandbox.getObjectAt(mapTagged);
+print('MARK map-object');
+const typeInfoTagged = Sandbox.readObjectField(map, 0x14);
+const typeInfo = Sandbox.getObjectAt(typeInfoTagged);
+print('MARK typeinfo-object');
+const oldElementType = Sandbox.readObjectField(typeInfo, 0x8);
+const wideMapTagged = Sandbox.readObjectField(wide, 0);
+const wideMap = Sandbox.getObjectAt(wideMapTagged);
+const wideTypeInfoTagged = Sandbox.readObjectField(wideMap, 0x14);
+const wideTypeInfo = Sandbox.getObjectAt(wideTypeInfoTagged);
+const i64ElementType = Sandbox.readObjectField(wideTypeInfo, 0x8);
+const strideByte = Sandbox.readObjectField(map, 4, 8);
+print('MARK element-types=' + oldElementType + '/' + i64ElementType +
+      ' stride=' + strideByte);
 if (dataOffset < 0 || strideByte !== 1 || oldElementType === i64ElementType) {
   throw new Error('unexpected layout; refusing diagnostic mutation');
 }
 
-const SNAP = 512;
+const guardAfterAddress = Sandbox.getAddressOf(guardAfter);
+if (guardAfterAddress !== addr + size) {
+  throw new Error('guard array is not adjacent; refusing to use raw memory window');
+}
+const SNAP = 192;
 const before = new Uint8Array(SNAP);
 const changedMask = new Uint8Array(SNAP);
-for (let i = 0; i < SNAP; i++) before[i] = view.getUint8(addr + size + i);
+for (let i = 0; i < SNAP; i++) before[i] = get_i8(guardAfter, i);
 
 // The only corruption is the test-only TypeInfo element-kind field. The Map's
 // physical stride remains one byte. The source segment is 512 bytes, so the
 // suspected i64-width read is in-bounds while the i8 destination allocation is
-// only 64 payload bytes.
-view.setUint32(typeInfo + 0x8 - 1, i64ElementType, true);
+// only 64 payload bytes. Use the dedicated test API for the field write.
+Sandbox.corruptObjectField(typeInfo, 0x8, i64ElementType, 32);
 let operationReturned = false;
 try {
   init_i8(dst, 0, 0, 64);
@@ -106,13 +121,13 @@ try {
 } finally {
   // Restore metadata before reading/restoring the single bounded destination
   // overrun window. No GC-triggering operations are intentionally performed.
-  view.setUint32(typeInfo + 0x8 - 1, oldElementType, true);
+  Sandbox.corruptObjectField(typeInfo, 0x8, oldElementType, 32);
 }
 
 let changed = 0;
 let sourceTailMatches = 0;
 for (let i = 0; i < SNAP; i++) {
-  const now = view.getUint8(addr + size + i);
+  const now = get_i8(guardAfter, i) & 0xff;
   if (now !== before[i]) {
     changed++;
     changedMask[i] = 1;
@@ -124,14 +139,18 @@ for (let i = 0; i < SNAP; i++) {
   if (sourceIndex < data.length && now === data[sourceIndex]) sourceTailMatches++;
 }
 for (let i = 0; i < SNAP; i++) {
-  if (changedMask[i]) view.setUint8(addr + size + i, before[i]);
+  if (changedMask[i]) {
+    // Restore each guard byte using its own valid Wasm array.set operation.
+    // The helper copies raw payload bytes; these small old values round-trip.
+    set_i8(guardAfter, i, before[i] & 0xff);
+  }
 }
 
 const metadataRestored =
-    view.getUint32(typeInfo + 0x8 - 1, true) === oldElementType;
+    Sandbox.readObjectField(typeInfo, 0x8) === oldElementType;
 const windowRestored = (() => {
   for (let i = 0; i < SNAP; i++) {
-    if (view.getUint8(addr + size + i) !== before[i]) return false;
+    if ((get_i8(guardAfter, i) & 0xff) !== before[i]) return false;
   }
   return true;
 })();
